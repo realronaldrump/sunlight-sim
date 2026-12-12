@@ -24,6 +24,8 @@ export class OnFoot {
   private dragging = false;
   private userYawTime = 0;
   private time = 0;
+  private groundAt = (x:number,z:number) =>
+    supportHeight(x,z,this.st.pos.y,this.terrain,walkable.surfaces)?.h ?? this.st.pos.y;
   private camPos = new THREE.Vector3();
   private hits: Collider[] = [];
 
@@ -84,7 +86,7 @@ export class OnFoot {
       this.model.root.position.set(st.pos.x, s.floor, st.pos.z);
       this.model.root.rotation.set(0, s.poi.heading, 0);
       this.model.update({ mode: 'sit', stride: 0, speed: 0, time: this.time, seat: s.seatH, handsOnTable: s.tableH, skis: 'none', gesture: this.gesture ?? undefined });
-      this.model.root.visible = !this.firstPerson;
+      this.model.root.visible = true;
       this.updateCamera(dt);
       return;
     }
@@ -102,10 +104,10 @@ export class OnFoot {
     }
     const st = this.st;
     this.model.root.position.set(st.pos.x, st.pos.y, st.pos.z);
-    this.model.root.rotation.set(0, st.heading, 0);
-    this.model.update({ mode: st.speed > 0.15 ? 'walk' : 'stand', stride: st.stride, speed: st.speed, time: this.time, carry: this.carrying,
+    this.model.root.rotation.set(0, this.firstPerson && st.speed < .05 ? this.yaw : st.heading, 0);
+    this.model.update({ floor:this.groundAt, mode: st.speed > 0.15 ? 'walk' : 'stand', stride: st.stride, speed: st.speed, time: this.time, carry: this.carrying,
       skis: this.carrying ? 'shoulder' : 'none', gesture: this.gesture ?? undefined });
-    this.model.root.visible = !this.firstPerson;
+    this.model.root.visible = true;
     this.updateCamera(dt);
   }
 
@@ -125,11 +127,17 @@ export class OnFoot {
     const st = this.st, cam = this.camera;
     const head = new THREE.Vector3(st.pos.x, st.pos.y + 1.62, st.pos.z);
     const room = walkable.surfaces.indoor(st.pos.x, st.pos.y + 0.9, st.pos.z);
+    this.model.firstPerson(this.firstPerson);
     if (this.firstPerson) {
-      cam.position.copy(head).add(new THREE.Vector3(-Math.sin(this.yaw) * 0.12, 0, -Math.cos(this.yaw) * 0.12));
+      const eye = this.model.eyePosition(head);
+      cam.position.copy(eye);
+      // Keep a hint of the footfall but stabilize the view through the boot roll.
+      if (!this.seat) cam.position.y = THREE.MathUtils.lerp(st.pos.y + 1.685, eye.y, .48);
+      if (room) cam.position.y = Math.min(cam.position.y, room.y1 - .17);
       cam.rotation.set(-this.pitch * 0.9 + 0.1, this.yaw, 0, 'YXZ');
       return;
     }
+    if (this.seat) this.model.eyePosition(head);
     const pivot = head.clone().add(new THREE.Vector3(0, -0.1, 0));
     const back = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     let d = room ? Math.min(this.dist, 2.6) : this.dist;

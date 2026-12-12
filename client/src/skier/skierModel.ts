@@ -1,6 +1,8 @@
 // Anatomical human skier with CC0 MakeHuman/MPFB skin and original ski equipment.
 // Ski-specific two-bone IK drives the shared poses for the player, friends and ambient skiers.
 import * as THREE from 'three/webgpu';
+import { gestureMotion, gestureWrist, skiStyle } from './actorMotion';
+import type { Persona } from '../../../shared/skiBot';
 import { HumanBody } from './humanBody';
 import { holdPole, skiBoot, skiWithBindings, skiPole, jacketCollar } from './skiEquipment';
 import { headwear, tintHeadwear, type Hat } from './headwear';
@@ -17,6 +19,8 @@ export interface SkierPose {
   sitting: number;   // 0..1 blend (on the chair)
   time: number;      // seconds (for idle motion)
   pushing: boolean;
+  style?: Persona;
+  glance?: number;
   liftPreparation?: number; // preparing knees/hands for an approaching chair
   footGroundY?: number; // snow height relative to the root, used until skis leave the ramp
   footGroundPitch?: number;
@@ -31,7 +35,7 @@ export interface SkierPose {
   /** False while skis and poles lie scattered in a yard sale. */
   gear?: boolean;
   /** A wave (pole hand up beside the helmet) or a point (arm out toward `yaw`, local, 0 = straight ahead). */
-  gesture?: { kind: 'wave' | 'point'; amount: number; yaw?: number };
+  gesture?: { kind: 'wave' | 'point'; amount: number; yaw?: number; elapsed?: number };
   costumeAction?: { kind: 'hat-tip' | 'hang-star'; amount: number; yaw: number; anchor?: THREE.Vector3; released?: boolean };
 }
 
@@ -77,6 +81,14 @@ export class SkierModel {
   private plant = 0;      // 0..1 pole plant animation phase
   private lastTime = 0;
   private balance = 0;
+  private upperTurn = 0;
+  private lastAir = false;
+  private landing = 1;
+  private recovery = false;
+  private lastFootLevel = 0;
+  private compression = 0;
+  private polesDrive = 0;
+  private rhythm = 0;
   private snowContact = new SkiContacts();
   private accessories?: SkierCostume['accessories'];
   private plantSide = 1;  // which pole (+1 right, -1 left)
@@ -86,6 +98,11 @@ export class SkierModel {
   hitBySnowball(seed: number) { this.snowFall = { age: 0, side: seed % 2 ? 1 : -1, spin: .7 + (seed % 7) / 7 }; }
   throwSnowball(yaw: number) { this.snowThrow = { age: 0, yaw }; }
   resetSnowballs() { this.snowFall = this.snowThrow = null; }
+
+  firstPerson(inside: boolean) {
+    this.human.firstPerson(inside);
+    this.headGear.visible = !inside;
+  }
 
   /** Eye position at the center of the goggle lens, including stance and sidehill lean. */
   eyePosition(out: THREE.Vector3) {
@@ -108,10 +125,16 @@ export class SkierModel {
     this.update({ speed: 0, edge: 0, plow: 0, tuck: 0, skid: 0, fallen: 0, sitting: 0, time: 0, pushing: false });
   }
 
-  setJacket(c: THREE.ColorRepresentation, size = 1) { this.human.setJacket(c, size); this.collar.material.color.set(c); }
+  setJacket(c: THREE.ColorRepresentation, size = 1, hat = 0) { this.human.setJacket(c, size,hat); this.collar.material.color.set(c); }
   dress(look: { jacket: number; skin: number[]; hatColor: number; hat?: Hat; scale?: number }) {
     this.resetSnowballs();
-    this.setJacket(look.jacket, look.scale);
+    this.lastAir = false;
+    this.balance = this.upperTurn = this.plant = this.compression = this.lastEdgeSign = this.lastFootLevel = 0;
+    this.lastFallen = this.polesDrive = 0;
+    this.recovery = false;
+    this.landing = 1;
+    this.lastTime = -1;
+    this.setJacket(look.jacket, look.scale, look.hatColor);
     this.human.setSkin(new THREE.Color(look.skin[0], look.skin[1], look.skin[2]));
     const kind = look.hat ?? 'helmet';
     let hat = this.hats.get(kind);
@@ -134,7 +157,10 @@ export class SkierModel {
     const step = Math.sin(stride);
     // fall side chosen when a fall starts
     if (p.fallen > 0.01 && this.lastFallen <= 0.01) this.fallSide = p.edge >= 0 ? 1 : -1;
+    if (p.fallen <= .001 || p.fallen > this.lastFallen) this.recovery = false;
+    else if (p.fallen < this.lastFallen) this.recovery = true;
     this.lastFallen = p.fallen;
+    const rise = this.recovery ? Math.sin(Math.PI * p.fallen) : 0;
 
     // pole plant: when the edges change sign at speed, plant the new inside pole
     const es = Math.abs(p.edge) > 0.12 ? Math.sign(p.edge) : 0;
@@ -152,13 +178,25 @@ export class SkierModel {
     // The skis change edges first; body weight crosses smoothly to the new outside ski.
     if (elapsed < 0 || elapsed > .5 || !grounded) this.balance = turn;
     else this.balance += (turn - this.balance) * (1 - Math.exp(-9 * dt));
+    const gesture = !p.airborne && !this.snowThrow && !this.snowFall && p.fallen < .1 && sit < .1 ? p.gesture : undefined;
+    const sign = gesture && gesture.amount > 0 ? gestureMotion(gesture) : null;
+    const style = skiStyle(p.style);
+    const intensity = Math.min(1,p.speed/8)*grounded;
+    const steady = intensity * (1-p.tuck);
+    if (elapsed < 0 || elapsed > .5 || !grounded) this.upperTurn = this.balance;
+    else this.upperTurn += (this.balance - this.upperTurn)*(1 - Math.exp(-6*dt));
+    if (this.lastAir && !p.airborne && grounded > .9) this.landing = 0;
+    this.lastAir = !!p.airborne;
+    this.landing = Math.min(1,this.landing + dt / .48);
+    const absorb = this.landing < 1 ? Math.sin(Math.PI*this.landing) * (1-this.landing)**2 * .24 : 0;
     const load = Math.abs(this.balance) * (1 - .55 * p.plow);
-    const flex = 0.12 + 0.06 * Math.min(1, p.speed / 15) + 0.35 * p.tuck + 0.08 * p.plow + .08 * prepare + .055 * load;
-    const incline = this.balance * .66 * (1 - .35 * p.plow);
+    const flex = 0.12 + 0.06 * Math.min(1, p.speed / 15) + 0.35 * p.tuck + 0.08 * p.plow + .08 * prepare + (.065 + style*.026)*load + absorb + .11*rise + .026*style*steady;
+    const incline = this.balance * (.66+.09*style) * (1 - .35 * p.plow);
     const hipYaw = -this.balance * .07 * (1 - p.plow);
-    const chestYaw = this.balance * (.26 + .1 * p.skid) * (1 - .8 * p.tuck) * (1 - .75 * p.plow);
+    const chestYaw = this.upperTurn * (.26 + .1 * p.skid + .055*style) * (1 - .8 * p.tuck) * (1 - .75 * p.plow)
+      + (sign?.turn ?? 0) - .19*prepare + .18*rise*this.fallSide;
     const wedge = p.plow * (1 - sit);
-    const stanceW = 0.14 + 0.2 * wedge + .035 * load;
+    const stanceW = 0.14 + 0.2 * wedge + .035 * load - .023*style*steady;
     const bounce = tour * .021 * Math.abs(Math.sin(stride));
     const toe = 0.32 * wedge - 0.20 * tour;
 
@@ -177,15 +215,26 @@ export class SkierModel {
     if (contactOnSnow) { ankleL.y += contact[0].offset; ankleR.y += contact[1].offset; }
     const lateral = Math.sin(incline) * 0.63;
     let pelvisH = 0.98 - flex * 0.9 + bounce;
-    if (contactOnSnow) pelvisH += (contact[0].offset + contact[1].offset) * .35;
+    const level = contactOnSnow ? (contact[0].offset+contact[1].offset)*.5 : 0;
+    // Let the boots follow every bump while the pelvis absorbs the fast component.
+    const heightStep = elapsed > 0 && elapsed < .15 ? level-this.lastFootLevel : 0;
+    this.lastFootLevel = level;
+    this.compression = contactOnSnow ? THREE.MathUtils.clamp(
+      this.compression*Math.exp(-dt*9)+heightStep*.6*intensity, -.048,.075) : 0;
+    pelvisH += level*.70 - this.compression;
     let pelvis = V(lateral, pelvisH, 0.06 + flex * 0.25);
     // chest leans forward with tuck
-    const lean = 0.25 + 0.75 * p.tuck + 0.15 * flex;
+    const lean = .25 + .75*p.tuck + .15*flex + .063*style*steady +
+      .19*rise + absorb*.85 - .085*(1-Math.min(1,p.speed/2))*(1-sit);
     // Hip angulation keeps the upper body quieter and more upright than the legs.
     let chest = pelvis.clone().add(V(-Math.sin(incline) * .12, Math.cos(lean) * 0.5, -Math.sin(lean) * 0.5).applyAxisAngle(UP, chestYaw));
     const atRest = (1 - Math.min(1, p.speed / 3)) * (1 - p.fallen) * (1 - tour);
     const breath = Math.sin(t * 1.55) * atRest;
     chest.y += breath * .005;
+    const idle = atRest * (1-sit) * (1-prepare);
+    pelvis.x += idle*(.018*Math.sin(t*.78)+.007*Math.sin(t*1.37));
+    chest.x += .58*pelvis.x*idle + (this.upperTurn-this.balance)*.062;
+    chest.z += .026*rise;
 
     if (sit > 0) {
       // sitting on the chair: hips back on the seat, thighs horizontal, legs hanging
@@ -194,6 +243,10 @@ export class SkierModel {
       const footY = Math.max(-.05, (p.footGroundY ?? -Infinity) + .145);
       ankleL.lerp(V(-0.14, footY, -0.2), sit); ankleR.lerp(V(0.14, footY, -0.2), sit);
       pelvisH = pelvis.y;
+      const free = sit * THREE.MathUtils.smoothstep(-(p.footGroundY ?? -1), .22,.8);
+      const rock = .029 * free * (Math.sin(t*2.3) + .42 * Math.sin(t*1.42));
+      ankleL.z += rock; ankleR.z += .013*free*Math.sin(t*1.56-.67);
+      chest.x += free*.014*Math.sin(t*.85);
     }
     if (p.airborne) {
       ankleL.add(V(-.1, .12, -.12)); ankleR.add(V(.13, .2, .1));
@@ -221,10 +274,20 @@ export class SkierModel {
     solveIK(hipR, ankleR, 0.46, 0.46, poleFwd(hipR, -wedge * 0.25), kneeR);
 
     // arms: hands forward and wide; tuck brings them in front of the face; pushing swings them
-    const push = p.pushing ? Math.sin(t * 5) : 0;
+    this.polesDrive += (Number(p.pushing && !sit)-this.polesDrive)*(1-Math.exp(-10*dt));
+    this.rhythm += dt*(4.7 + Math.min(2,p.speed*.47));
+    const push = this.polesDrive*Math.sin(this.rhythm);
     const shL = chest.clone().add(V(-0.19, 0.06, 0).applyAxisAngle(UP, chestYaw)), shR = chest.clone().add(V(0.19, 0.06, 0).applyAxisAngle(UP, chestYaw));
     let handL = chest.clone().add(V(-0.32, -0.28, -0.32 + push * 0.2).applyAxisAngle(UP, chestYaw));
     let handR = chest.clone().add(V(0.32, -0.28, -0.32 + push * 0.2).applyAxisAngle(UP, chestYaw));
+    const advance = (1-p.tuck)*(1-sit)*(1-tour)*(1-p.fallen);
+    const swing = (turn-this.upperTurn)*.095 + Math.sin(this.plant*Math.PI)*this.plantSide*.08*steady;
+    for (const [hand,side] of [[handL,-1],[handR,1]] as const) {
+      hand.z += advance * (-.092 - side*swing + .066*idle + .024*Math.sin(t*.82+side)*idle);
+      hand.y += advance * (.065*steady - .082*idle + .065*side*this.balance + .055*Math.cos(this.rhythm)*this.polesDrive);
+      hand.x += side*(.032*prepare-.04*style*steady);
+      hand.y -= .13*rise;
+    }
     handL.z += tour * .31 * step; handR.z -= tour * .31 * step;
     handL.y += tour * .07 * step; handR.y -= tour * .07 * step;
     if (p.tuck > 0) {
@@ -240,13 +303,10 @@ export class SkierModel {
       handL.lerp(chest.clone().add(V(-.42, .22 + .38 * Math.sin(t * 13), -.1 + .38 * Math.cos(t * 13))), flail);
       handR.lerp(chest.clone().add(V(.42, .22 + .38 * Math.sin(t * 13 + 2.2), -.1 + .38 * Math.cos(t * 13 + 2.2))), flail);
     }
-    if (p.gesture && p.gesture.amount > 0 && !p.airborne && p.fallen < 0.5) {
-      const k = Math.min(1, p.gesture.amount);
-      if (p.gesture.kind === 'wave') handR.lerp(head.clone().add(V(0.3 + Math.sin(t * 9) * 0.13, 0.2, -0.04)), k);
-      else {
-        const yaw = p.gesture.yaw ?? 0, dir = V(-Math.sin(yaw), -0.2, -Math.cos(yaw)).normalize();
-        handR.lerp(shR.clone().addScaledVector(dir, 0.57), k);
-      }
+    if (sign && gesture) {
+      shR.y += sign.lift;
+      gestureWrist(handR,shR,sign,gesture.amount);
+      handL.z += .10*gesture.amount;
     }
     if (this.snowThrow && !this.snowFall && sit < .1) {
       const u = this.snowThrow.age / .65, reach = Math.sin(Math.min(1, u * 3) * Math.PI * .7);
@@ -260,9 +320,10 @@ export class SkierModel {
     }
     const action = p.costumeAction;
     const tip = action?.kind === 'hat-tip' ? action.amount : 0;
-    const glance = atRest * (.07 * Math.sin(t * .53) + .045 * Math.sin(t * .91)) * (1 + sit);
-    const headTilt = new THREE.Euler(-.10 + .3 * p.tuck + .15 * tip + breath * .008,
-      action ? THREE.MathUtils.clamp(action.yaw, -.85, .85) * action.amount : chestYaw * .6 + glance,
+    const glance = atRest * (.073*Math.sin(t*.53) + .045*Math.sin(t*.91)) * (1+sit)
+      + .21*sit*Math.sin(t*.49) - .67*prepare + (p.glance ?? 0) + (sign?.gaze ?? 0);
+    const headTilt = new THREE.Euler(-.084 + .3*p.tuck + .15*tip + breath*.008 - .085*rise + .07*absorb,
+      action ? THREE.MathUtils.clamp(action.yaw, -.85, .85) * action.amount : THREE.MathUtils.clamp(chestYaw*.32 - .20*turn + glance,-1.18,1.18),
       -incline * .2 + tip * .14);
     if (action) {
       const reach = action.kind === 'hat-tip'
@@ -271,12 +332,14 @@ export class SkierModel {
       if (reach) handR.lerp(reach.sub(shR).clampLength(0, .568).add(shR), action.amount);
     }
     const elL = new THREE.Vector3(), elR = new THREE.Vector3();
+    handL.sub(shL).clampLength(.056,.578).add(shL);
+    handR.sub(shR).clampLength(.056,.578).add(shR);
     solveIK(shL, handL, 0.3, 0.28, shL.clone().add(V(-0.4, -0.4, 0.4)), elL);
     solveIK(shR, handR, 0.3, 0.28, shR.clone().add(V(0.4, -0.4, 0.4)), elR);
 
     this.human.pose({ pelvis, chest, neck, head, hipL, hipR, kneeL, kneeR, ankleL, ankleR,
       shoulderL: shL, shoulderR: shR, elbowL: elL, elbowR: elR, handL, handR },
-      headTilt, undefined, { pelvis: hipYaw, chest: chestYaw });
+      headTilt, undefined, { pelvis: hipYaw, chest: chestYaw }, false, gesture, sign?.roll);
     this.headGear.position.copy(head);
     this.headGear.rotation.copy(headTilt);
     this.accessories?.pose(dt, p, chest, pelvis, handR);
@@ -320,6 +383,10 @@ export class SkierModel {
       // Carry poles forward and clear of the snow during pickup and sitting.
       const carry = Math.min(1, Math.max(sit * 2, prepare));
       tipPos.lerp(hand.clone().add(V(side * .08, .2, -1.15)), carry);
+      if (side > 0 && gesture) {
+        // Wrist strap keeps the pole suspended through a greeting.
+        tipPos.lerp(hand.clone().add(V(.06-(sign?.roll ?? 0)*.36,-1.1,.08)),gesture.amount);
+      }
       if (side > 0 && action) tipPos.lerp(hand.clone().add(V(.14, -1.13, .17)), action.amount);
       holdPole(pole, hand, tipPos);
     };
@@ -327,10 +394,11 @@ export class SkierModel {
     placePole(this.poles[1], handR, 1);
 
     // ---- fall: tip the whole body onto its side ----
-    const f = p.airborne ? 0 : p.fallen;
-    this.body.rotation.set(-0.25 * f, 0, this.fallSide * f * 1.35);
+    const f = p.airborne ? 0 : THREE.MathUtils.smoothstep(p.fallen,0,1);
+    this.body.rotation.order = 'YXZ';
+    this.body.rotation.set(-.25*f-.18*rise,.13*rise*this.fallSide,this.fallSide*f*1.35);
     this.body.position.set(this.fallSide * f * 0.35, f * 0.12, 0);
-    if (this.snowFall) {
+    if (this.snowFall && !this.recovery) {
       const { age, side, spin } = this.snowFall, topple = Math.min(1, age / .3);
       const tumble = Math.min(1, p.speed / 7) * Math.exp(-age * 1.7);
       this.body.rotation.set(-.25 * topple + Math.sin(age * 10 * spin) * tumble * .75,

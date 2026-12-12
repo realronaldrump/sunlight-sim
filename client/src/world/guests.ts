@@ -36,7 +36,7 @@ export function guestLook(r: () => number, opts: { jacket?: number; indoor?: boo
 export function makeGuest(r: () => number, opts: { jacket?: number; indoor?: boolean; persona?: Persona } = {}): Guest {
   const look = guestLook(r, opts);
   const a = r();
-  const persona: Persona = opts.persona ?? (a < 0.3 ? 'beginner' : 'intermediate');
+  const persona: Persona = opts.persona ?? (a < 0.3 ? 'beginner' : a < .84 ? 'intermediate' : 'racer');
   const g: Guest = { id: nextId++, look, persona };
   registry.set(g.id, g);
   if (registry.size > 4000) registry.delete(registry.keys().next().value!);

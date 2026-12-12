@@ -6,14 +6,15 @@ import * as THREE from 'three/webgpu';
 import { createSkier, stepSkier, getUp, SkierState, TerrainProbe, headingFromDir } from '../../../shared/skiPhysics';
 import { snowballKnockdown, type SnowballActor, type SnowballFall, type SnowballHit } from '../../../shared/snowballs';
 import type { SlopeSkier } from '../../../shared/slopeSkiers';
-import { SkiBot, PERSONAS, Persona } from '../../../shared/skiBot';
+import { GuestTraffic, skierProfile } from '../../../shared/guestTraffic';
+import { SkiBot, Persona } from '../../../shared/skiBot';
 import { SkierModel } from '../skier/skierModel';
 import { orientSkier } from '../skier/orientation';
 import type { RunInfo } from '../game';
 import type { LiftSystem } from '../lifts/liftSystem';
 import { makeGuest, type Guest } from './guests';
 
-interface Agent { st: SkierState; bot: SkiBot; model: SkierModel; time: number; run: string; fromLift: boolean; guest: Guest; snowballFall?: SnowballFall }
+interface Agent { traffic: GuestTraffic; st: SkierState; bot: SkiBot; model: SkierModel; time: number; run: string; fromLift: boolean; guest: Guest; snowballFall?: SnowballFall }
 
 export class AmbientSkiers {
   readonly group = new THREE.Group();
@@ -73,7 +74,7 @@ export class AmbientSkiers {
 
   /** A guest skis to their own ability: beginners stay on greens where they can, nobody below intermediate on a black. */
   private persona(difficulty: string, guest: Guest): Persona {
-    if (difficulty === 'black') return 'intermediate';
+    if (difficulty === 'black' && guest.persona === 'beginner') return 'intermediate';
     return guest.persona;
   }
 
@@ -100,14 +101,14 @@ export class AmbientSkiers {
   private agent(path: { x: number; z: number }[], run: RunInfo, fromLift: boolean, guest: Guest, heading?: number): Agent | null {
     if (path.length < 4) return null;
     const persona = this.persona(run.difficulty, guest);
-    const cfg = { ...PERSONAS[persona], targetSpeed: PERSONAS[persona].targetSpeed * (0.8 + Math.random() * 0.4) };
+    const cfg = skierProfile(persona,guest.id);
     const p0 = path[0];
     const st = createSkier({ x: p0.x, y: this.probe.height(p0.x, p0.z), z: p0.z }, heading ?? headingFromDir(path[3].x - p0.x, path[3].z - p0.z));
-    return { st, bot: new SkiBot(path, cfg), model: this.model(guest), time: Math.random() * 10, run: run.name, fromLift, guest };
+    return { st, traffic: new GuestTraffic(), bot: new SkiBot(path, cfg), model: this.model(guest), time: Math.random() * 10, run: run.name, fromLift, guest };
   }
 
   /** Riders leaving a chair at the unload line ski off the ramp onto a run that starts near that lift top. */
-  private fromLiftTop(li: number, chair: number, seat: number) {
+  private fromLiftTop(li: number, chair: number, seat: number, companion?: Agent) {
     const path = this.lifts!.paths[li], up = path.unloadPoint(seat);
     // the person who rode this seat stands up and skis away
     const guest = this.lifts!.takeRider(li, chair, seat);
@@ -115,7 +116,12 @@ export class AmbientSkiers {
     if (!near.length) return null;
     const fits = near.filter((r) => this.suits(r, guest));
     const pool = fits.length ? fits : near;
-    const run = pool[Math.floor(Math.random() * pool.length)];
+    const shared = companion && pool.find(r => r.name === companion.run);
+    const run = shared || pool[Math.floor(Math.random() * pool.length)];
+    if (shared && companion) {
+      const group = companion.guest.group ?? ('ride/' + companion.guest.id);
+      companion.guest.group = guest.group = group;
+    }
     // straight off the unload ramp, peel away to the side, then join the run's line
     const fx = path.ax, fz = path.az, side = path.uphillSide;
     const lead = [up, { x: up.x + fx * 5, z: up.z + fz * 5 }, { x: up.x + fx * 11 - fz * side * 4, z: up.z + fz * 11 + fx * side * 4 }];
@@ -149,10 +155,11 @@ export class AmbientSkiers {
           const top = path.unloadPoint();
           if (Math.hypot(top.x - player.x, top.z - player.z) > 1600) return;
           for (const chair of this.lifts!.chairsPassing(li, path.unloadU, previous, t)) {
+            let companion: Agent | undefined;
             for (const seat of this.lifts!.riderSeats(li, chair)) {
               if (this.agents.length >= Math.round(this.count * this.level)) return;
-              const a = this.fromLiftTop(li, chair, seat);
-              if (a) this.agents.push(a);
+              const a = this.fromLiftTop(li, chair, seat,companion);
+              if (a) { this.agents.push(a); companion ??= a; }
             }
           }
         });
@@ -169,6 +176,12 @@ export class AmbientSkiers {
       const a = this.agents[i];
       a.time += dt;
       const inp = a.bot.input(a.st, dt);
+      const traffic = a.traffic;
+      traffic.begin(a.st);
+      traffic.notice(player);
+      for (const peer of this.agents) if (peer !== a)
+        traffic.notice(peer.st.pos,peer.st.mode === 'fallen',!!a.guest.group && peer.guest.group === a.guest.group);
+      traffic.respond(inp,dt);
       stepSkier(a.st, inp, this.probe, dt);
       if (a.st.mode === 'fallen' && a.st.speed < 1 && a.st.modeTime > 3) getUp(a.st);
       if (a.snowballFall && !['fallen', 'gettingUp'].includes(a.st.mode)) a.snowballFall = undefined;
@@ -180,7 +193,7 @@ export class AmbientSkiers {
       if (!a.model.root.visible) continue;
       a.model.root.position.set(a.st.pos.x, a.st.pos.y, a.st.pos.z);
       orientSkier(a.model.root, a.st.heading, a.st.normal);
-      a.model.update({ terrain: this.probe, airborne: !a.st.grounded, speed: a.st.speed, edge: a.st.edge, plow: a.st.plow, tuck: a.st.tuck, skid: a.st.skid, fallen: a.st.mode === 'fallen' ? 1 : 0, sitting: 0, time: a.time, pushing: inp.push && a.st.speed < 3 });
+      a.model.update({ style:a.bot.cfg.persona, glance:traffic.glance, terrain: this.probe, airborne: !a.st.grounded, speed: a.st.speed, edge: a.st.edge, plow: a.st.plow, tuck: a.st.tuck, skid: a.st.skid, fallen: a.st.mode === 'fallen' ? Math.min(1,a.st.modeTime*3.2) : a.st.mode === 'gettingUp' ? Math.max(0,1-a.st.modeTime/1.6) : 0, sitting: 0, time: a.time, pushing: inp.push && a.st.speed < 3 });
     }
   }
 
@@ -207,8 +220,8 @@ export class AmbientSkiers {
       if (!a.model.root.visible) continue;
       a.model.root.position.set(a.st.pos.x, a.st.pos.y, a.st.pos.z);
       orientSkier(a.model.root, a.st.heading, a.st.normal);
-      a.model.update({ terrain: this.probe, airborne: !a.st.grounded, speed: a.st.speed, edge: a.st.edge, plow: a.st.plow, tuck: a.st.tuck, skid: a.st.skid,
-        fallen: a.st.mode === 'fallen' ? 1 : a.st.mode === 'gettingUp' ? Math.max(0, 1 - a.st.modeTime / 1.6) : 0,
+      a.model.update({ style:s.style, glance:s.glance, terrain: this.probe, airborne: !a.st.grounded, speed: a.st.speed, edge: a.st.edge, plow: a.st.plow, tuck: a.st.tuck, skid: a.st.skid,
+        fallen: a.st.mode === 'fallen' ? Math.min(1,a.st.modeTime*3.2) : a.st.mode === 'gettingUp' ? Math.max(0, 1 - a.st.modeTime / 1.6) : 0,
         sitting: 0, time: a.time, pushing: a.st.speed < 3 });
     }
   }

@@ -1,13 +1,13 @@
 // Offline-baked poses of the dressed skier. The two headwear shapes and two distances share
 // geometry across all lifts; a changing seat only uploads its transform and its guest's colours.
 import * as THREE from 'three/webgpu';
-import { attribute, mix, vec3 } from 'three/tsl';
+import { attribute, mix, positionGeometry, positionLocal, smoothstep, vec3 } from 'three/tsl';
 import { clothingSurface, faceStyle, guestBuild, jacketAccent } from './winterClothing';
 import { fetchCharacterAsset } from './humanBody';
 import type { GuestLook } from '../world/guests';
 
 const geometry: THREE.BufferGeometry[] = [];
-let material: THREE.MeshStandardNodeMaterial;
+const materials: THREE.MeshStandardNodeMaterial[] = [];
 
 export async function loadSeatedRiders() {
   if (geometry.length) return;
@@ -31,9 +31,21 @@ export async function loadSeatedRiders() {
   }
 }
 
-function riderMaterial() {
-  if (material) return material;
-  material = new THREE.MeshStandardNodeMaterial();
+function riderMaterial(near: boolean) {
+  const key = Number(near);
+  if (materials[key]) return materials[key];
+  const material = materials[key] = new THREE.MeshStandardNodeMaterial();
+  if (near) {
+    // Work in the chair's unrotated seat space, then rotate the offset to
+    // instance space. A passenger's headgear and skis share the same motion.
+    const p = positionGeometry, pose = attribute('riderMotion','vec4');
+    const head = smoothstep(.61,.77,p.y);
+    const legs = smoothstep(.09,.48,p.y.negate()).mul(smoothstep(.17,.32,p.z.negate()));
+    const dx = head.mul(p.z.sub(.045)).mul(pose.z);
+    const dz = head.mul(p.x).mul(pose.z).negate().add(legs.mul(pose.w));
+    const dy = legs.mul(p.z.add(.41)).mul(pose.w).mul(2);
+    material.positionNode = positionLocal.add(vec3(dx.mul(pose.x).add(dz.mul(pose.y)),dy,dz.mul(pose.x).sub(dx.mul(pose.y))));
+  }
   const mask = attribute('mask', 'vec3'),
     finish = attribute('finish', 'vec3');
   const cloth = clothingSurface(
@@ -58,10 +70,10 @@ function appearance(look: GuestLook) {
     const jacket = new THREE.Color(look.jacket);
     const paint = new Float32Array(13);
     jacket.toArray(paint, 0);
-    jacketAccent(jacket, new THREE.Color()).toArray(paint, 3);
+    jacketAccent(jacket, new THREE.Color(),look.hatColor).toArray(paint, 3);
     paint.set(look.skin, 6);
     new THREE.Color(look.hatColor).toArray(paint, 9);
-    paint[12] = faceStyle(look.jacket, look.scale);
+    paint[12] = faceStyle(look.jacket, look.scale,look.hatColor);
     saved = { paint, size: guestBuild(new THREE.Vector3(), look.jacket, look.hatColor, look.scale) };
     appearances.set(look, saved);
   }
@@ -80,14 +92,17 @@ export class SeatedRiders {
       const g = new THREE.BufferGeometry();
       g.setIndex(template.index);
       for (const [name, attr] of Object.entries(template.attributes)) g.setAttribute(name, attr);
-      const paint = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * 13), 13).setUsage(
+      const near = index % 2 === 0;
+      const stride = near ? 17 : 13;
+      const paint = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * stride), stride).setUsage(
         THREE.StreamDrawUsage,
       );
       for (const [i, name] of ['riderColor', 'riderAccent', 'riderSkin', 'riderHat'].entries())
         g.setAttribute(name, new THREE.InterleavedBufferAttribute(paint, 3, i * 3));
       g.setAttribute('riderFace', new THREE.InterleavedBufferAttribute(paint, 1, 12));
+      if (near) g.setAttribute('riderMotion', new THREE.InterleavedBufferAttribute(paint,4,13));
       this.paints.push(paint);
-      const m = new THREE.InstancedMesh(g, riderMaterial(), capacity);
+      const m = new THREE.InstancedMesh(g, riderMaterial(near), capacity);
       m.name = `chair-riders-${index < 2 ? 'helmet' : 'beanie'}-${index % 2 ? 'far' : 'near'}`;
       m.count = 0;
       m.frustumCulled = false;
@@ -102,20 +117,33 @@ export class SeatedRiders {
   begin() {
     for (const m of this.meshes) m.count = 0;
   }
-  seat(look: GuestLook, position: THREE.Vector3, rotation: THREE.Quaternion, near: boolean) {
+  seat(look: GuestLook, position: THREE.Vector3, rotation: THREE.Quaternion, near: boolean, time: number, freedom: number) {
     const index = (look.hat === 'beanie' ? 2 : 0) + (near ? 0 : 1),
       mesh = this.meshes[index];
     const { paint, size } = appearance(look);
     mesh.setMatrixAt(mesh.count, this.matrix.compose(position, rotation, size));
-    (this.paints[index].array as Float32Array).set(paint, mesh.count * 13);
+    const buffer = this.paints[index], data = buffer.array as Float32Array;
+    const offset = mesh.count * buffer.stride;
+    data.set(paint,offset);
+    if (near) {
+      const phase = ((look.jacket ^ look.hatColor) & 255)*.191;
+      const t = time + phase;
+      data[offset+13] = 1-2*rotation.y*rotation.y;
+      data[offset+14] = 2*rotation.y*rotation.w;
+      data[offset+15] = freedom*(.21*Math.sin(t*.44)+.108*Math.sin(t*1.12));
+      data[offset+16] = freedom*.035*Math.sin(t*2.31)*Math.cos(.51*t);
+    }
     mesh.count++;
   }
   end() {
     for (const [i, m] of this.meshes.entries()) {
       m.visible = m.count > 0;
       if (m.visible) {
-        m.instanceMatrix.needsUpdate = true;
-        this.paints[i].needsUpdate = true;
+        for (const stream of [m.instanceMatrix, this.paints[i]]) {
+          stream.clearUpdateRanges();
+          stream.addUpdateRange(0, m.count * (stream === m.instanceMatrix ? 16 : this.paints[i].stride));
+          stream.needsUpdate = true;
+        }
       }
     }
   }

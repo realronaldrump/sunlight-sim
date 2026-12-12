@@ -1,5 +1,6 @@
 // Anatomical CC0 MakeHuman/MPFB mesh dressed by pipeline/build_skier.ts.
 // Bones are driven by ski-specific IK, so hands, knees and feet follow the actual skiing pose.
+import type { Gesture } from './actorMotion';
 import * as THREE from 'three/webgpu';
 import { attribute, uniform, float } from 'three/tsl';
 import { clothingSurface, faceStyle, jacketAccent, loadWinterClothing } from './winterClothing';
@@ -73,6 +74,9 @@ export class HumanBody {
   readonly mesh: THREE.SkinnedMesh;
   private bones = new Map<string, THREE.Bone>();
   private rest = new Map<string, { p: THREE.Vector3; q: THREE.Quaternion; parent: string }>();
+  private fingers: Record<string, [string, { p: THREE.Vector3; q: THREE.Quaternion }][] > = { l: [], r: [] };
+  private fullBody?: THREE.BufferGeometry;
+  private firstBody?: THREE.BufferGeometry;
   private jacket;
   private accent;
   private face;
@@ -99,6 +103,9 @@ export class HumanBody {
       this.bones.set(b.name, bone); bones.push(bone); this.root.add(bone);
       this.rest.set(b.name, { p: bone.position.clone(), q: bone.quaternion.clone(), parent: b.parent });
     }
+    for (const [name, rest] of this.rest) {
+      if (/index|middle|ring|pinky|thumb/.test(name)) this.fingers[name.slice(-1)].push([name, rest]);
+    }
     const skeleton = new THREE.Skeleton(bones, asset.bones.map(b => new THREE.Matrix4().fromArray(b.inverse)));
     this.mesh = new THREE.SkinnedMesh(lod === 'crowd' && crowdGeometry ? crowdGeometry : geometry, mat);
     this.mesh.name = 'anatomical-skier';
@@ -110,11 +117,29 @@ export class HumanBody {
     this.root.add(this.mesh);
   }
 
-  setJacket(color: THREE.ColorRepresentation, size = 1) {
+  setJacket(color: THREE.ColorRepresentation, size = 1, hat = 0) {
     this.jacket.value.set(color);
-    jacketAccent(this.jacket.value, this.accent.value);
-    this.face.value = faceStyle(this.jacket.value.getHex(), size);
+    jacketAccent(this.jacket.value, this.accent.value,hat);
+    this.face.value = faceStyle(this.jacket.value.getHex(), size,hat);
   }
+  /** A second index buffer for the local eye camera. Skinning, clothing and hands
+   * share their geometry and pose. Only triangles above the neck are excluded. */
+  firstPerson(inside: boolean) {
+    if (inside && !this.firstBody) {
+      const source = this.fullBody = this.mesh.geometry;
+      const body = this.firstBody = new THREE.BufferGeometry();
+      for (const [name,attr] of Object.entries(source.attributes)) body.setAttribute(name,attr);
+      const pos = source.attributes.position, ix = source.index!;
+      const keep: number[] = [];
+      for (let i = 0; i < ix.count; i += 3) {
+        const a = ix.getX(i), b = ix.getX(i+1), c = ix.getX(i+2);
+        if (Math.max(pos.getY(a),pos.getY(b),pos.getY(c)) < 1.516) keep.push(a,b,c);
+      }
+      body.setIndex(keep);
+    }
+    if (this.fullBody) this.mesh.geometry = inside ? this.firstBody! : this.fullBody;
+  }
+
   setSkin(color: THREE.ColorRepresentation) { this.skinTint.value.set(color); }
 
   private segment(name: string, child: string, start: THREE.Vector3, end: THREE.Vector3) {
@@ -127,7 +152,7 @@ export class HumanBody {
   }
 
   pose(j: Joints, headTilt: THREE.Euler, boardPalm?: THREE.Vector3, twist?: { pelvis: number; chest: number },
-      relaxedHands = false) {
+      relaxedHands = false, action?: Gesture, wristRoll = 0) {
     const p = j.pelvis, neck = j.neck;
     const s1 = p.clone().lerp(neck, 0.15), s2 = p.clone().lerp(neck, 0.27), s3 = p.clone().lerp(neck, 0.38);
     this.segment('pelvis', 'spine_01', p, s1);
@@ -164,9 +189,26 @@ export class HumanBody {
       const palmEnd = wrist.clone().add(holdingBoard || new THREE.Vector3(0, -0.09, -0.03));
       this.segment('hand_' + side, 'middle_01_' + side, wrist, palmEnd);
       if (holdingBoard) hand.quaternion.premultiply(this.delta.setFromAxisAngle(this.direction, -0.85));
+      const open = side === 'r' && !holdingBoard ? action?.amount ?? 0 : 0;
+      const pointing = action?.kind === 'point';
+      if (open) {
+        // Orient an open glove by its knuckles, instead of rotating a fist around
+        // the pole. In the point pose the index extends along the forearm.
+        const axis = this.rest.get('middle_01_r')!.p.clone().sub(restHand.p).normalize();
+        const palm = this.rest.get('pinky_01_r')!.p.clone().sub(this.rest.get('index_01_r')!.p);
+        const basis = (x: THREE.Vector3, y: THREE.Vector3) => {
+          const z = x.clone().cross(y).normalize();
+          return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(z),y,z));
+        };
+        const up = pointing ? wrist.clone().sub(shoulder).normalize()
+          : new THREE.Vector3(Math.sin(wristRoll), Math.cos(wristRoll), -.12).normalize();
+        const target = basis(pointing ? new THREE.Vector3(0,-1,0) : new THREE.Vector3(1,0,0),up)
+          .multiply(basis(palm,axis).invert()).multiply(restHand.q);
+        hand.quaternion.slerp(target,open);
+        hand.scale.y += (1-hand.scale.y)*open;
+      }
       const handDelta = hand.quaternion.clone().multiply(restHand.q.clone().invert());
-      for (const [name, rest] of this.rest) {
-        if (!name.endsWith('_' + side) || !/index|middle|ring|pinky|thumb/.test(name)) continue;
+      for (const [name, rest] of this.fingers[side]) {
         const bone = this.bones.get(name)!;
         bone.position.copy(rest.p).sub(restHand.p).applyQuaternion(handDelta).add(wrist);
         bone.quaternion.copy(handDelta).multiply(rest.q);
@@ -178,7 +220,9 @@ export class HumanBody {
         const first = 'thumb_01_' + side, middle = 'thumb_02_' + side, last = 'thumb_03_' + side;
         const base = this.bones.get(first)!.position;
         const knuckle = base.clone().add(new THREE.Vector3(inwards * .020, -.022, -.012));
+        if (open) knuckle.lerp(this.bones.get(middle)!.position, open);
         const tip = knuckle.clone().add(new THREE.Vector3(inwards * (relaxedHands ? .014 : -.004), -.031, -.009));
+        if (open) tip.lerp(this.bones.get(last)!.position, open);
         this.segment(first, middle, base, knuckle);
         this.segment(middle, last, knuckle, tip);
         const end = this.bones.get(last)!;
@@ -191,7 +235,8 @@ export class HumanBody {
         let start: THREE.Vector3 | null = null;
         for (let part = 1; part <= 3; part++) {
           const name = `${finger}_0${part}_${side}`, rest = this.rest.get(name)!, bone = this.bones.get(name)!;
-          const curl = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), curls[part]);
+          const extend = pointing && finger !== 'index' ? 0 : open;
+          const curl = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), curls[part]*(1-extend));
           bone.position.copy(start ?? rest.p.clone().sub(restHand.p).applyQuaternion(handDelta).add(wrist));
           bone.quaternion.copy(curl).multiply(handDelta).multiply(rest.q);
           if (part < 3) {

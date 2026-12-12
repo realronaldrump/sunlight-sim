@@ -22,6 +22,7 @@ export interface NetSkier {
   /** A gesture friends can see: a wave, or a point toward actYaw (radians, relative to heading). */
   act?: 'wave' | 'point';
   actYaw?: number;
+  actAge?: number; // Seconds since the gesture started for observers joining mid-wave.
   snowballFall?: SnowballFall;
 }
 

@@ -1,5 +1,13 @@
 # Progress
 
+## Alpine characters and performance (December 12, 2026, local)
+
+- Started from clean main at f7cff88. The baseline build, 225 unit tests and five pipeline tests passed. Local 1440p High WebGPU measured 48.1 fps at the base, 56.7 on Sun King, 59.7 at the summit and 54.0 in the forest.
+- Replaced the inflated clothing with a Blender-generated, articulated shell, folded hood, cuff assemblies, shaped trouser legs and boot liners on the existing skeleton. The full mesh is 67,970 triangles, down from 88,682. Rebuilt crowd and seated variants. Captured gait and paired conversation curves are compiled from three hash-checked CMU takes.
+- Added time-based open-hand waves and points, stance differences, downhill avoidance, guest replies, support foot motion, loading glances, landing absorption, seated motion and first-person arms. New tests cover hand paths, IK, sight lines, mesh budgets and slope reactions.
+- Reviewed standing, back, carve, crouch, wave and seated poses plus both eye cameras, a group and a wave reply. This exposed shoulder pinching, boot gaps and a hand that filled the view. Adjusted cap profiles, shin overlap and the reach. Build and existing unit tests passed. The five new motion tests and type check passed independently.
+- Browser regressions, expanded face variation, final performance and a second visual review are still in progress. The first Chromium route replay stopped below the Grizzly crest. Verify in isolation before closing out. No production deployment. The separate Primo chair asset remains outside this change.
+
 ## Grizzly Road summit dip (November 17, 2026, released)
 
 - Retraced the opening of the green Grizzly Road across the wooded ridge saddle below Primo. The winter line and its two open shoulders follow the 2023 aerial clearing and the bare-earth and canopy lidar. The original single-width track put both shoulders and part of the shared summit approach off piste. The approach and shoulders now carry packed-snow friction, grooming and the corresponding map footprints. The trace rejoins the original line about 380 m from the trail fork.

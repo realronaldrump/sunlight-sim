@@ -15,6 +15,7 @@ import { mergeStatic } from './mergeStatic';
 import { dressBib } from './bib';
 import { LODGE_SKI_START } from './mainLodge';
 import { dressSignWalker, LODGE_SIGN_WALKER, makeSignWalkerOutfit } from './lodgeSignWalker';
+import { playerGesture } from '../skier/actorMotion';
 import { makeGuest, guestAppearance, rng, pick, type Guest } from './guests';
 
 function appearance(r: () => number, indoor = false): Appearance {
@@ -126,6 +127,9 @@ interface Person {
   /** In a lift line. seat -1: just arrived from a run, waiting at the maze entrance for a place in the back row. */
   queue?: { q: LiftQueue; row: number; seat: number; boarding: number };
   guest?: Guest;
+  circle?: Person[];
+  reply?: { start: number; yaw: number };
+  lastGreeting?: number;
   skis: 'shoulder' | 'feet' | 'planted' | 'none'; outdoorSkis: 'shoulder' | 'feet' | 'planted' | 'none'; visible: boolean; frame: number;
   /** Guests come and go with the day: present while the day's crowd level exceeds this. */
   presence: number;
@@ -144,6 +148,7 @@ export class BaseLife {
   private destinations: NavNode[] = [];
   private built = false;
   private frameNo = 0;
+  private socialTime = 0;
   private r = rng(4217);
   /** Resort Day: 0..1 share of the usual crowd at this hour. */
   private level = 1;
@@ -332,6 +337,22 @@ export class BaseLife {
       p.tableH = s.tag === 'stool' ? 1.06 : s.tag === 'bench' ? undefined : 0.76;
       if (s.tag === 'deck') p.tableH = 0.79;
     }
+    // Match table neighbours by floor and facing. Keep the same conversational
+    // partner when somebody walks past or the view changes.
+    const diners = this.people.filter(p => p.kind === 'seated');
+    for (const p of diners) {
+      if (p.circle) continue;
+      const seats = diners.filter(q => !q.circle && p !== q && Math.abs(p.st.pos.y-q.st.pos.y) < .35)
+        .map(q => {
+          const dx = q.st.pos.x-p.st.pos.x, dz = q.st.pos.z-p.st.pos.z;
+          const d = Math.hypot(dx,dz);
+          const facing = dx*(Math.sin(q.st.heading)-Math.sin(p.st.heading)) +
+            dz*(Math.cos(q.st.heading)-Math.cos(p.st.heading));
+          return { q,d,facing };
+        }).filter(s => s.d < 2.15 && s.facing > s.d)
+        .sort((a,b) => a.d-b.d);
+      if (seats.length) p.circle = seats[0].q.circle = [p,seats[0].q];
+    }
     // walkers carrying their skis between the lodge, racks, lift lines and the parking lot
     const outside = this.destinations.filter((n) => n.tag && !/-in$|servery|register|rentals/.test(n.tag));
     for (let i = 0; i < B.walkers && this.destinations.length; i++) {
@@ -345,10 +366,13 @@ export class BaseLife {
       const c = pick(spots, r), n = 2 + Math.floor(r() * 3), base = r() * 6.28;
       const cx = c.x + (r() - 0.5) * 6, cz = c.z + (r() - 0.5) * 6, cy = this.terrain(cx, cz);
       if (!Number.isFinite(cy) || this.nav.blockedAt(cx, cy, cz, 1.2)) continue;
+      const circle: Person[] = [];
       for (let k = 0; k < n; k++) {
         const a = base + k * Math.PI * 2 / n, x = cx + Math.cos(a) * 0.85, z = cz + Math.sin(a) * 0.85;
         const heading = Math.atan2(-(cx - x), -(cz - z));
-        this.person('group', appearance(r), x, this.terrain(x, z), z, heading, r() < 0.75 ? 'planted' : 'shoulder');
+        const member = this.person('group', appearance(r), x, this.terrain(x,z), z, heading, r()<.75 ? 'planted' : 'shoulder');
+        member.circle = circle;
+        circle.push(member);
       }
     }
     // a lift operator stands at each load area, between the hut and the line, watching the chairs
@@ -459,7 +483,29 @@ export class BaseLife {
     return n;
   }
 
+  /** Only the nearest available person who can see a wave responds. */
+  greet(pos: {x:number;y:number;z:number}, heading: number) {
+    let best: Person | undefined, yaw = 0, distance = 10;
+    for (const p of this.people) {
+      if (!p.visible || p.operates || p.queue || p.skis === 'shoulder' || p.kind === 'walker' ||
+          this.socialTime - (p.lastGreeting ?? -20) < 9 || Math.abs(p.st.pos.y-pos.y) > 1.6) continue;
+      const dx = p.st.pos.x-pos.x, dz = p.st.pos.z-pos.z, d = Math.hypot(dx,dz);
+      if (d > distance || d < .35 || -dx*Math.sin(heading)-dz*Math.cos(heading) < .45*d) continue;
+      const angle = Math.atan2(dx,dz) - p.st.heading;
+      if (Math.cos(angle) < .3) continue;
+      if (walkable.surfaces.indoor(pos.x,pos.y+1,pos.z) !==
+          walkable.surfaces.indoor(p.st.pos.x,p.st.pos.y+1,p.st.pos.z)) continue;
+      distance = d; best = p; yaw = Math.atan2(Math.sin(angle),Math.cos(angle));
+    }
+    if (best) {
+      best.lastGreeting = this.socialTime;
+      best.reply = { start: this.socialTime+.32+.28*best.presence, yaw };
+    }
+    return !!best;
+  }
+
   update(dt: number, camera: THREE.Vector3, playerLoadLift: number) {
+    this.socialTime += dt;
     this.frameNo++;
     if (!this.built) return;
     // Lift queues: 2.6 s before a chair carrying riders reaches the load line, the front row merges into
@@ -475,7 +521,7 @@ export class BaseLife {
         const seats = this.lifts.riderSeats(q.li, chair);
         const front = q.members[0];
         const group: Person[] = [];
-        for (const seat of seats) { const m = front?.[seat]; if (m?.queue) { m.queue.boarding = 1; m.queue.row = -1; group.push(m); front[seat] = null; } }
+        for (const seat of seats) { const m = front?.[seat]; if (m?.queue) { m.queue.boarding = t + ((q.path.loadU - q.path.chairU(chair,t) + q.path.loopLen) % q.path.loopLen) / q.path.def.speed; m.queue.row = -1; group.push(m); front[seat] = null; } }
         if (group.length) q.boarding.set(chair, group);
         if (front && front.every((m) => !m)) {
           q.members.shift();
@@ -552,7 +598,8 @@ export class BaseLife {
         const s = this.queueSpot(p.queue.q, p.queue.row, p.queue.seat);
         const ddx = s.x - p.st.pos.x, ddz = s.z - p.st.pos.z, d = Math.hypot(ddx, ddz);
         if (d > 0.12) { // shuffle forward on skis toward the next row, or step briskly into the lane
-          const v = Math.min(p.queue.boarding ? 1.6 : 0.9, d * 1.5);
+          const remaining = p.queue.boarding - this.lifts.now(p.queue.q.li);
+          const v = p.queue.boarding ? Math.min(3.4,d/Math.max(dt,remaining-.48)) : Math.min(.9,d*1.5);
           p.st.pos.x += ddx / d * v * dt; p.st.pos.z += ddz / d * v * dt; p.st.pos.y = this.terrain(p.st.pos.x, p.st.pos.z);
           p.st.speed = v; p.st.stride += v * dt / 0.4; moving = true;
         } else p.st.speed = 0;
@@ -569,13 +616,41 @@ export class BaseLife {
       if (!visible) continue;
       // head turns: talk to neighbours, glance around
       if ((p.lookTimer -= dt) < 0) { p.lookTimer = 1.5 + this.r() * 5; p.lookYaw = (this.r() - 0.5) * (p.kind === 'group' || p.kind === 'seated' ? 1.4 : 0.8); }
-      const throttle = dist > 60 ? 3 : dist > 25 ? 2 : 1;
-      if ((this.frameNo + p.frame) % throttle === 0) {
+      const throttle = dist > 95 ? 6 : dist > 60 ? 4 : dist > 25 ? 2 : 1;
+      if ((this.frameNo + p.frame) % throttle === 0 || !p.model.root.userData.posed) {
+        p.model.root.userData.posed = true;
         p.model.root.position.set(p.st.pos.x, p.st.pos.y, p.st.pos.z);
         p.model.root.rotation.set(0, p.st.heading, 0);
         const mode = p.kind === 'seated' ? 'sit' : (moving && p.st.speed > 0.1) ? 'walk' : 'stand';
-        p.model.update({ mode, stride: p.st.stride, speed: p.st.speed, time: p.time, skis: p.skis, seat: p.seatH, handsOnTable: p.tableH, lookYaw: p.lookYaw * 0.6,
-          gesture: p.signal ? { kind: 'signal', amount: p.signal } : undefined });
+        let yaw = p.lookYaw*.6, conversation;
+        if (p.circle && dist < 38) {
+          const peers = p.circle, role = peers.indexOf(p);
+          const seconds = this.socialTime + peers[0].presence*31;
+          const speaker = Math.floor(seconds/4.4) % peers.length;
+          const other = peers[(role === speaker ? speaker+1 : speaker) % peers.length];
+          if (other.presence < this.level) {
+            const bearing = Math.atan2(p.st.pos.x-other.st.pos.x,p.st.pos.z-other.st.pos.z)-p.st.heading;
+            yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(bearing),Math.cos(bearing)),-.84,.84) + .13*p.lookYaw;
+            conversation = { seconds,role };
+          }
+        }
+        if (p.queue && !p.queue.boarding && !moving && p.queue.row >= 0) {
+          const neighbour = p.queue.q.members[p.queue.row]?.[p.queue.seat+1];
+          if (neighbour && neighbour.presence < this.level && Math.sin(p.time*.48) > .77) yaw = -.82;
+        }
+        const timeLeft = p.queue?.boarding ? p.queue.boarding-this.lifts.now(p.queue.q.li) : Infinity;
+        const checkChair = 1-THREE.MathUtils.smoothstep(timeLeft,.22,1.25);
+        const replyAge = p.reply ? this.socialTime-p.reply.start : -1;
+        if (replyAge > 2.6) p.reply = undefined;
+        if (p.reply) yaw = p.reply.yaw;
+        const beat = p.time % 19;
+        const goggles = !p.reply && !moving && p.kind === 'group' && p.skis !== 'shoulder' && p.model.look.hat === 'helmet'
+          ? THREE.MathUtils.smoothstep(beat,0,.56)*(1-THREE.MathUtils.smoothstep(beat,.84,1.45)) : 0;
+        p.model.update({mode, floor:p.st.onSnow && dist<18 ? this.terrain : undefined, stride:p.st.stride, speed:p.st.speed, time:p.time, skis:p.skis, seat:p.seatH,
+          handsOnTable:p.tableH, lookYaw:yaw, conversation, goggles, checkChair,
+          gesture:p.reply && replyAge >= 0 ? playerGesture('wave',replyAge,0) :
+            p.signal ? {kind:'signal',amount:p.signal} : undefined});
+
       }
       p.model.human.mesh.castShadow = dist < 45;
       if (p.model.look.instancedGear) p.model.pushGear(this.gear, dist < 33);

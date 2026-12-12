@@ -1,6 +1,7 @@
 // Multiplayer client: sends the local skier at 15 Hz, interpolates remote skiers ~120 ms in the past,
 // asks the server for chair seats, syncs the lift clock, and relays chat.
 import * as THREE from 'three/webgpu';
+import { playerGesture } from '../skier/actorMotion';
 import { PedestrianModel } from '../world/pedestrian';
 import { resortClock } from '../world/resortClock';
 import type { ClientMsg, ServerMsg, PlayerInfo, NetSkier, NetDrone } from '../../../shared/protocol';
@@ -39,7 +40,7 @@ export class RemoteSkier {
   /** On foot or seated: the same person in ski boots, created when first needed. */
   walker: PedestrianModel | null = null;
   stride = 0;
-  act = 0;
+  actAge = 0;
   lastAct: string | undefined;
   constructor(public id: string, public name: string, public color: string) {
     this.model = new SkierModel(new THREE.Color(color));
@@ -434,8 +435,14 @@ export class NetClient {
       if (swing || tumble) r.model.root.rotation.set(swing?.pitch ?? tumble!.pitch, heading, swing?.roll ?? tumble!.roll, 'YXZ');
       const speed = Math.hypot(s.vx, s.vy, s.vz);
       // gestures: blend the arm in and out, and tell the local player when one starts
-      r.act += ((s.act ? 1 : 0) - r.act) * Math.min(1, dt * 6);
-      if (s.act && s.act !== r.lastAct) this.onGesture?.(r, s.act);
+      // Correct the local animation clock gradually between 15 Hz snapshots.
+      const reported = Number.isFinite(s.actAge) ? Math.max(0,Math.min(3.2,s.actAge!)) : undefined;
+      if (s.act !== r.lastAct || (reported !== undefined && Math.abs(r.actAge-reported) > .23))
+        r.actAge = reported ?? 0;
+      else if (s.act) r.actAge += dt + ((reported ?? r.actAge)-r.actAge) * (1-Math.exp(-5*dt));
+      const gesture = s.act === 'wave' || s.act === 'point'
+        ? playerGesture(s.act, r.actAge, Number.isFinite(s.actYaw) ? s.actYaw! : 0) : undefined;
+      if (gesture && s.act && s.act !== r.lastAct) this.onGesture?.(r, s.act);
       r.lastAct = s.act;
       // walking or sitting: show the person in ski boots instead of the skier
       const onFoot = !r.ride && (s.mode === 'walking' || s.mode === 'sitting');
@@ -444,14 +451,14 @@ export class NetClient {
       if (r.walker) {
         r.walker.root.visible = onFoot;
         if (onFoot) {
-          r.stride += speed * dt / 0.6;
+          r.stride += speed * dt / 0.62;
           r.walker.root.position.copy(r.model.root.position);
           r.walker.root.rotation.set(0, heading, 0);
           r.model.root.rotation.set(0, heading, 0);
           const sitting = s.mode === 'sitting';
           r.walker.update({ mode: sitting ? 'sit' : speed > 0.15 ? 'walk' : 'stand', stride: r.stride, speed, time: r.time,
             carry: s.foot?.carry ?? true, skis: sitting || !(s.foot?.carry ?? true) ? 'none' : 'shoulder', seat: s.foot?.seat, handsOnTable: s.foot?.table,
-            gesture: s.act ? { kind: s.act, amount: r.act, yaw: s.actYaw } : undefined });
+            gesture });
           continue;
         }
       }
@@ -462,7 +469,7 @@ export class NetClient {
       const n = this.player.terrainNormal(pos.x, pos.z), footGroundPitch = r.ride ? Math.atan2(n.x * Math.sin(heading) + n.z * Math.cos(heading), n.y) : 0;
       r.model.update({ speed, edge: s.edge, plow: s.plow, tuck: s.tuck, skid: 0, fallen: s.fallen, sitting: r.sit, footGroundY, footGroundPitch, liftPreparation: r.ride ? 1 : 0, time: r.time, pushing: false,
         terrain: this.player.terrain, airborne: !!tumble || s.mode === 'air', rockX: swing?.leanX, rockZ: swing?.leanZ, slipping: swing?.slip,
-        gesture: s.act && !r.ride ? { kind: s.act, amount: r.act, yaw: s.actYaw } : undefined });
+        gesture: !r.ride ? gesture : undefined });
     }
   }
 

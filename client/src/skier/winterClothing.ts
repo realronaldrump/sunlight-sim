@@ -28,24 +28,27 @@ export async function loadWinterClothing() {
   faces = portraits;
 }
 
-export function faceStyle(jacket: number, scale = 1) {
-  return (Math.imul(jacket, 0x45d9f3b) >>> 24) % (scale < 0.9 ? 2 : 4);
+export function faceStyle(jacket: number, scale = 1, hat = 0) {
+  return (Math.imul(jacket ^ hat, 0x45d9f3b) >>> 24) % (scale < 0.9 ? 2 : 4);
 }
 
 /** Pick a coordinated fabric for the yoke/side panels from the guest's existing jacket colour. */
-export function jacketAccent(jacket: THREE.Color, out: THREE.Color) {
-  const hex = jacket.getHex();
+export function jacketAccent(jacket: THREE.Color, out: THREE.Color, hat = 0) {
+  const hex = jacket.getHex() ^ hat;
   const choices = [0x253844, 0x394654, 0x495b63, 0xa9aaa1, 0x473e49, 0x33454a];
   const choice = ((hex >> 16) + ((hex >> 8) & 255) * 3 + (hex & 255) * 7) % choices.length;
-  return out.setHex(choices[choice]).lerp(jacket, 0.2);
+  const style = (Math.imul(hex, 0x27d4eb2d) >>> 28) % 4;
+  if (style === 0) return out.copy(jacket).multiplyScalar(.51);
+  if (style === 1) return out.copy(jacket).lerp(new THREE.Color(0xd3e0e0),.32);
+  return out.setHex(choices[choice]).lerp(jacket, .16);
 }
 
 /** A stable adult build across the lift line, chair and slope. Lesson sizes come from the roster. */
 export function guestBuild(out: THREE.Vector3, jacket: number, hat: number, size?: number) {
   if (size !== undefined) return out.setScalar(size);
   const seed = Math.imul(jacket ^ hat, 0x45d9f3b) >>> 0;
-  const width = 0.91 + ((seed & 255) / 255) * 0.18;
-  return out.set(width, 0.96 + (((seed >>> 8) & 255) / 255) * 0.08, 0.98 + (width - 1) * 0.7);
+  const width = 0.875 + ((seed & 255) / 255) * 0.25;
+  return out.set(width, 0.93 + (((seed >>> 8) & 255) / 255) * 0.14, 0.98 + (width - 1) * 0.7);
 }
 
 export function clothingSurface(

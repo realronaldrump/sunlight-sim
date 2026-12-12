@@ -6,6 +6,7 @@ import { TerrainRenderer } from './terrain/terrainRenderer';
 import { createTerrainMaterial, TerrainMaterialHandles } from './terrain/terrainMaterial';
 import { Environment } from './sky/environment';
 import { LiftSystem } from './lifts/liftSystem';
+import { gestureDuration, playerGesture } from './skier/actorMotion';
 import { Player } from './skier/player';
 import { loadSeatedRiders } from './skier/seatedGeometry';
 import { loadHumanAsset, loadCrowdHumanAsset } from './skier/humanBody';
@@ -599,7 +600,8 @@ export class Game {
       const run = this.runDownHeading(pos.x, pos.z, world);
       this.hud.toast(run ? `You point down ${run}` : 'You point downhill');
     }
-    this.gestureState = { kind, t: kind === 'wave' ? 2.6 : 3.2, yaw };
+    if (kind === 'wave') this.baseLife?.greet(pos, heading);
+    this.gestureState = { kind, t: gestureDuration[kind], yaw };
   }
 
   /** The first named run along a direction from a point (what a point downhill shows a friend). */
@@ -614,8 +616,8 @@ export class Game {
     let pose: { kind: 'wave' | 'point'; amount: number; yaw?: number } | null = null;
     if (g) {
       g.t -= dt;
-      const total = g.kind === 'wave' ? 2.6 : 3.2, elapsed = total - g.t;
-      pose = { kind: g.kind, amount: Math.max(0, Math.min(1, elapsed / 0.3, g.t / 0.4)), yaw: g.yaw };
+      const motion = playerGesture(g.kind, gestureDuration[g.kind] - g.t, g.yaw);
+      pose = { ...motion, kind: g.kind };
       if (g.t <= 0) { this.gestureState = null; pose = null; }
     }
     this.player.gesture = pose;
@@ -822,7 +824,7 @@ export class Game {
       { pitch: this.player.ride ? this.player.rideSwing.pitch : this.player.tumble?.pitch ?? 0,
         roll: this.player.ride ? this.player.rideSwing.roll : this.player.tumble?.roll ?? 0,
         airborne: !!this.player.tumble, fallen: st.mode === 'fallen' && st.grounded, impact: st.lastImpact, linePitch,
-        eye: this.camRig.mode === 'first' && linePitch !== undefined ? this.player.model.eyePosition(this.tmpV3) : undefined });
+        eye: this.camRig.mode === 'first' && !this.player.tumble ? this.player.model.eyePosition(this.tmpV3) : undefined });
   }
 
   /** Space on the chair: stand up on the ramp, or a friendly nudge if the ramp is not here yet. */
@@ -991,6 +993,13 @@ export class Game {
     }
     const linePitch = !this.drone.active && !this.flyMode && !this.onFoot.active && !this.player.ride
       ? skiLinePitch(this.player.st, this.probe) : undefined;
+    const inside = !this.drone.active && !this.flyMode && !this.onFoot.active && !this.player.missed && this.camRig.mode === 'first';
+    this.player.model.firstPerson(inside);
+    const near = inside || (this.onFoot.active && this.onFoot.firstPerson && !this.drone.active && !this.flyMode) ? .105 : .25;
+    if (this.camera.near !== near) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
     this.updateCamera(dt, linePitch);
     this.mountainGuest.update(dt, this.camera, resortClock.now(), this.env.night.value);
     this.snowballs.update(dt);
@@ -1151,7 +1160,7 @@ export class Game {
         if (s) { x.heading = s.poi.heading; x.y = s.floor; }
       }
       const g = this.gestureState;
-      if (g) { x.act = g.kind; x.actYaw = g.yaw; }
+      if (g) { x.act = g.kind; x.actYaw = g.yaw; x.actAge = gestureDuration[g.kind] - g.t; }
       return x;
     };
     this.net.onStatus = (t) => this.hud.toast(t, 3);

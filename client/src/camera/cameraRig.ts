@@ -28,7 +28,7 @@ export class CameraRig {
     window.addEventListener('mousemove', (e) => {
       if (!this.dragging || !this.enabled) return;
       this.yawOffset -= (e.clientX - lx) * 0.005;
-      this.pitchOffset = THREE.MathUtils.clamp(this.pitchOffset + (e.clientY - ly) * 0.004, -0.6, 1.0);
+      this.pitchOffset = THREE.MathUtils.clamp(this.pitchOffset + (e.clientY - ly) * 0.004, -0.6, this.mode === 'first' ? 1.38 : 1.0);
       lx = e.clientX; ly = e.clientY;
     });
     dom.addEventListener('wheel', (e) => {
@@ -61,7 +61,7 @@ export class CameraRig {
     // desired view direction: travel direction when moving, ski heading when slow
     const want = speed > 2 && !riding ? new THREE.Vector3(vel.x, 0, vel.z).normalize()
       : new THREE.Vector3(-Math.sin(heading), 0, -Math.cos(heading));
-    const k = Math.min(1, dt * (speed > 2 ? 2.2 : 1.2));
+    const k = this.mode === 'first' ? 1-Math.exp(-12*dt) : Math.min(1, dt * (speed > 2 ? 2.2 : 1.2));
     if (!this.initialized || this.smoothDir.dot(want) < -0.9) this.smoothDir.copy(want);
     else this.smoothDir.lerp(want, k).normalize();
     if (!this.dragging) { this.yawOffset *= Math.pow(0.4, dt); }
@@ -83,10 +83,11 @@ export class CameraRig {
       eye.y = Math.max(eye.y, this.ground(eye.x, eye.z) + .3);
       cam.position.copy(eye);
       const look = eye.clone().addScaledVector(dir, 10);
-      look.y += -this.pitchOffset * 6 - 1.2 + 10 * this.lookGrade;
+      const pitch = THREE.MathUtils.clamp(Math.atan(this.lookGrade - .12) - this.pitchOffset, -1.48, 1.15);
+      look.y += 10 * Math.tan(pitch);
       cam.lookAt(look);
       cam.rotateZ((motion?.roll ?? 0) * (riding ? .7 : .3));
-      this.initialized = false;
+      this.initialized = true;
       return;
     }
 

@@ -1,9 +1,9 @@
 /** Make a winter-clothed human from the CC0 MakeHuman/MPFB anatomical mesh.
  * Source and derived mesh are CC0. Original download stays in data/raw/.
- * Rebuild with npm run data:skier. No Blender, paid asset or account is needed.
+ * Rebuild with npm run data:skier. The Blender pass replaces all covered body regions with tailored, weighted panels.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { gzipSync } from 'node:zlib';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -60,9 +60,7 @@ for (let i = 0; i < p.count; i++) {
   const arm = /arm|clavicle/.test(bone);
   const face = !hand && !arm && v.y > 1.53;
   const neck = !hand && !arm && v.y > 1.48 && !face;
-  const boot = !hand && !arm && v.y < 0.22;
-  const coat = !face && !hand && !boot && (arm || v.y > 1.0);
-  regions[i] = boot ? 0 : face ? 1 : hand ? 2 : coat ? 3 : 4;
+  regions[i] = face || neck || hand ? 1 : 0;
   const noise = Math.sin(i * 12.9898 + v.x * 78.233) * 43758.5453;
   const grain = noise - Math.floor(noise);
   if (neck) {
@@ -83,39 +81,15 @@ for (let i = 0; i < p.count; i++) {
   } else if (hand) {
     // Insulated gloves follow the actual hands and fingers.
     v.addScaledVector(n, .0065); rgba.setRGB(.043, .050, .061); rough[i] = .72;
-  } else if (coat) {
-    // A loose technical shell: soften body contours under fabric, broaden the shoulders and cuffs.
-    const collarFade = !arm ? Math.max(0.1, Math.min(1, (1.48 - v.y) / 0.08)) : 1;
-    v.addScaledVector(n, (arm ? 0.037 : 0.045) * collarFade);
-    if (!arm && Math.abs(v.x) < 0.21 && v.y < 1.40) {
-      // Smooth the chest into the shell's oval section rather than exposing anatomical contours.
-      const rx = 0.215 - Math.max(0, 1.22 - v.y) * 0.08;
-      const rz = 0.135;
-      const f = Math.sqrt((v.x / rx) ** 2 + ((v.z - 0.014) / rz) ** 2);
-      if (f > 0.01 && f < 1) { v.x /= f; v.z = 0.014 + (v.z - 0.014) / f; }
-    }
-    // Gather the shell at the waist and elbow. The atlas supplies the unbroken zipper and seams.
-    const compression = arm ? bell(v.y - 1.21, .088) : bell(v.y - 1.058, .062);
-    v.addScaledVector(n, Math.sin(v.y * 101 + Math.abs(v.x) * 28 + v.z * 32) * (.0016 + .0058 * compression));
-    const hem = !arm ? bell(v.y - 1.01, .017) : 0;
-    v.addScaledVector(n, .007 * hem);
-    const c = .91 - hem * .13 + grain * .015;
-    rgba.setRGB(c, c, c); jacket[i] = 1; rough[i] = .79 + .07 * compression;
-  } else {
-    // Insulated ski pants, loose at thigh/knee and tucked into the boot cuff.
-    const gathered = bell(v.y - .29, .065) + .65 * bell(v.y - .525, .079);
-    const fold = Math.sin(v.y * 93 + Math.abs(v.x) * 24 + v.z * 32) * (.0016 + .006 * gathered);
-    v.addScaledVector(n, .034 + fold);
-    rgba.setRGB(.057, .073, .089).multiplyScalar(.97 + grain * .05); rough[i] = .89;
   }
   p.setXYZ(i, v.x, v.y, v.z);
   color.set(rgba.toArray(), i * 3);
 }
-// Boots are purpose-built hard shells, so the feet are hidden rather than visible through them.
+// Only retain exposed anatomy and articulated gloves. The tailor packs referenced vertices.
 const indices: number[] = [];
 for (let i = 0; i < g.index!.count; i += 3) {
   const a = g.index!.getX(i), b = g.index!.getX(i + 1), c = g.index!.getX(i + 2);
-  if (regions[a] === 0 && regions[b] === 0 && regions[c] === 0) continue;
+  if (!regions[a] || !regions[b] || !regions[c]) continue;
   indices.push(a, b, c);
 }
 g.setIndex(indices); smoothNormals(g);
@@ -134,7 +108,8 @@ const result = {
   skinIndex: Array.from(joints.array), skinWeight: round(weights.array),
   color: round(color, 4), jacket: Array.from(jacket), skin: Array.from(skin), roughness: round(rough, 3),
 };
-await mkdir('client/public/models', { recursive: true });
-const encoded = gzipSync(JSON.stringify(result), { level: 9 });
-await writeFile('client/public/models/skier-human.json.gz', encoded);
-console.log(`CC0 winter human: ${p.count} vertices, ${indices.length / 3} triangles, ${bones.length} bones, ${(encoded.length / 1e6).toFixed(2)} MB compressed`);
+await writeFile('data/raw/characters/anchors.json', JSON.stringify(result));
+const blender = process.env.BLENDER_PATH || (process.platform === 'darwin'
+  ? '/Applications/Blender.app/Contents/MacOS/Blender' : 'blender');
+execFileSync(blender, ['--background', '--factory-startup', '--offline-mode', '--python-exit-code', '1',
+  '--python', 'pipeline/tailor.py'], { stdio: 'inherit' });

@@ -13,6 +13,7 @@
     "preview": "vite preview --config client/vite.config.ts",
     "data": "bash pipeline/run_all.sh",
     "data:snow": ".venv/bin/python pipeline/build_snow.py",
+    "data:motion": ".venv/bin/python pipeline/build_motion.py",
     "data:skier": "tsx pipeline/build_skier.ts && .venv/bin/python pipeline/build_winter_clothing.py",
     "test": "vitest run",
     "test:e2e": "playwright test",

@@ -69,8 +69,18 @@ def paint(fields):
     light += (.020 * weave + .013 * np.cos(phase * .47 + x * 45)) * (1 - skin)
     yoke_edge = 1.327 + .075 * (ax / .24) ** 1.3 - .046 * back
     yoke = smooth(y - yoke_edge, -.002, .002)
-    side = smooth(ax + .32 * abs(z - .017), .179, .207) * (1 - .38 * yoke)
+    # Contrast stretch gussets, edged in a thin double welt.
+    cut = ax + .22 * abs(z - .017) - .196 + .01*np.sin(14*y)
+    side = smooth(cut, -.002, .002)
+    light -= torso * line(cut+.003,.0012)*.19
+    light += torso * line(cut+.006,.0009)*(.08+.16*stitch)
     panel = torso * np.maximum(yoke, side)
+    panel = np.maximum(panel, torso * back * smooth(y,1.26,1.28))
+    # Short pressure folds radiating from bent joints and the waist seam.
+    folds = (np.sin(152*y + 26*x + 6*np.sin(31*z + 22*x)) + .52*np.sin(245*y-38*x + 6*np.sin(17*x)))
+    light += .059*folds*(torso*span(y, .972,1.13,.035) + arm*span(y, 1.118,1.26,.035) +
+                          pants*(span(y,.38,.52,.05)+span(y,.22,.32,.03)))
+    light -= torso * back * .21 * span(y,1.267,1.33,.035) * (1-smooth(ax,.095,.14))
     upper_arm = smooth(y + .12 * (ax - .28) - 1.324, -.003, .003)
     panel = np.maximum(panel, arm * upper_arm)
     light -= torso * line(y - yoke_edge, .0028) * .26
@@ -94,7 +104,7 @@ def paint(fields):
         trim = np.maximum(trim, tab)
         light = light * (1 - tab) + (.96 - .53 * hole) * tab
 
-    closure = torso * front * span(y, 1.006, 1.5)
+    closure = torso * front * span(y, .951, 1.5)
     zipper(x, y, closure, .006)
     pull(0, 1.437, closure, .16)
     # Angled handwarmer pockets and one externally taped chest pocket.
@@ -115,7 +125,7 @@ def paint(fields):
     cuff = arm * smooth(ax, .438, .49)
     trim = np.maximum(trim, cuff * .94)
     light -= cuff * (.12 + .065 * np.cos((x - z) * 590))
-    hem = torso * span(y, .998, 1.035)
+    hem = torso * span(y, .952, .992)
     light -= hem * .15
     light += torso * line(y - 1.031, .0014) * (.10 + .10 * stitch)
 
@@ -130,6 +140,10 @@ def paint(fields):
     light -= guard * (.20 + .04 * np.cos(phase * .47))
     light += pants * line(y - .29 + z * .29, .0025) * .05
     light -= glove * (.05 + .11 * np.cos(y * 260 + x * 81) ** 6)
+    # Taped shoulder breaks, articulated knees and woven pocket pulls.
+    light -= .18 * pants * line(abs(ax-.155)-.066,.0022) * span(y,.372,.68,.03)
+    trim = np.maximum(trim, .78 * arm * line(y - 1.315+.12*(ax-.28),.003))
+    light += .15 * torso * line(y-1.002,.001)
     return np.column_stack((light, panel, trim)).clip(0, 1)
 
 
@@ -191,7 +205,12 @@ def main():
     glove = np.array([any(part in n for part in ('hand', 'index', 'middle', 'ring', 'pinky', 'thumb')) for n in names])[joints]
     values = np.column_stack((np.reshape(asset['position'], (-1, 3)), (sleeve * weights).sum(1),
                               (glove * weights).sum(1), asset['jacket'], asset['skin'])).astype(np.float32)
-    field, inside = rasterize(np.reshape(asset['uv'], (-1, 2)), np.reshape(asset['index'], (-1, 3)), values)
+    # Only the new shell, sleeves and trousers occupy the cloth atlas. Face UVs
+    # stay in MakeHuman space. Glove leather and trim sample a neutral texel.
+    triangles = np.reshape(asset['index'], (-1, 3))
+    uv = np.reshape(asset['uv'], (-1, 2))
+    garment = np.all((uv[triangles, 0] > .01) & (uv[triangles, 0] < .62), axis=1)
+    field, inside = rasterize(uv, triangles[garment], values)
     atlas = np.empty((SIZE, SIZE, 3), np.uint8)
     atlas[:] = [199, 0, 0]
     atlas[inside] = np.rint(paint(field) * 255).astype(np.uint8)
@@ -199,6 +218,7 @@ def main():
     distance, indices = distance_transform_edt(~inside, return_indices=True)
     padding = (~inside) & (distance <= 14)
     atlas[padding] = atlas[indices[0][padding], indices[1][padding]]
+    atlas[:, int(SIZE * .623):] = [199, 0, 0]
     path = ROOT / 'client/src/skier/assets/winter-clothing.webp'
     Image.fromarray(atlas).save(path, quality=96, method=6)
     build_faces()

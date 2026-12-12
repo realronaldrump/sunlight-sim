@@ -393,7 +393,8 @@ export class LiftSystem {
             ?? regularLook(li, slot.chair, slot.seat, color.fromArray(R.colors, k * 3).getHex());
           this.e.set(0, info.heading, 0, 'YXZ'); this.q.setFromEuler(this.e);
           const near = !viewer || p.distanceToSquared(viewer) < 62 * 62;
-          R.batches.seat(look, p, this.q, near);
+          R.batches.seat(look,p,this.q,near,realTime,
+            near ? THREE.MathUtils.smoothstep(Math.min(info.h-LOAD_OFFSET,path.unloadH-info.h),3,14) : 0);
         });
       }
       R.batches.end();

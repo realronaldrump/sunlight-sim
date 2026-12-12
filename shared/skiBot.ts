@@ -9,6 +9,7 @@ export interface BotConfig {
   persona: Persona;
   targetSpeed: number; // m/s
   lookAhead: number;   // m
+  cadence?: number;    // guest-specific turn duration
 }
 
 export const PERSONAS: Record<Persona, BotConfig> = {
@@ -72,10 +73,12 @@ export class SkiBot {
     // speed control by turning: the faster we are above target the more we swing across the hill
     if (this.cfg.persona !== 'racer') {
       this.turnPhase += dt;
-      const period = this.cfg.persona === 'beginner' ? 3.2 : 2.2;
+      const period = (this.cfg.persona === 'beginner' ? 3.2 : 2.2)*(this.cfg.cadence ?? 1);
       if (this.turnPhase > period) { this.turnPhase = 0; this.turnSide = -this.turnSide; }
       const swing = Math.min(1.1, Math.max(0, over / this.cfg.targetSpeed) * 1.4 + (this.cfg.persona === 'beginner' ? 0.35 : 0.25));
-      err = wrap(err + this.turnSide * swing * (off < 25 ? 1 : 0.3));
+      // Let the skier flatten the skis before rolling onto the other edge.
+      const arc = this.cfg.cadence ? Math.sin(Math.PI*this.turnPhase/period) : 1;
+      err = wrap(err + this.turnSide * swing * arc * (off < 25 ? 1 : 0.3));
     }
     inp.steer = Math.max(-1, Math.min(1, -err * 1.8));
     if (this.cfg.persona === 'beginner') {
@@ -85,7 +88,8 @@ export class SkiBot {
       inp.plow = 0;
       if (over > 6) inp.stop = false;
     } else {
-      inp.tuck = Math.abs(err) < 0.25;
+      inp.tuck = Math.abs(err) < 0.25 && (!this.cfg.cadence || over < 0);
+      if (this.cfg.cadence && over > 1) inp.plow = Math.min(.72,(over-1)*.18);
     }
     inp.push = speed < 3 && Math.abs(err) < 0.6;
     // stuck on a flat or after turning uphill: point at the target and skate

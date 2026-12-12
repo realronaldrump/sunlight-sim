@@ -105,3 +105,9 @@ All recordings below are [CC0 1.0](https://creativecommons.org/publicdomain/zero
 ### Grizzly Road summit opening
 
 The ski line and clearing were traced from the public-domain USGS CO Central Western 2016 elevation/canopy and USDA 2023 NAIP imagery, tied to the existing OpenStreetMap trail junctions. Tucker's March 15, 2025 ski footage was used as a winter visual reference, particularly the two shoulders and the narrowing at the saddle. [USGS tile](https://www.sciencebase.gov/catalog/item/5eaa4a5c82cefae35a21f08c) · [NAIP collection](https://planetarycomputer.microsoft.com/dataset/naip) · [Winter reference](https://www.youtube.com/watch?v=3abiGYPLiOU&t=54s)
+
+## Alpine character motion and wardrobe (December 2026)
+
+- The data used in this project was obtained from [mocap.cs.cmu.edu](https://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217.
+- Carnegie Mellon Graphics Lab walking take 02_01 and paired conversation takes 18_08 and 19_08 supply normalized motion controls in `client/src/skier/assets/captured-motion.json`. The [database terms](https://mocap.cs.cmu.edu/) allow inclusion in products and prohibit resale of the motion data itself, including conversions. This motion is separate from the CC0 model license. Source takes stay in the ignored cache. See `pipeline/build_motion.py` for exact URLs, checksums and intervals.
+- Original garment cuts, hood, cuffs and trousers are built with Blender in `pipeline/tailor.py` on the credited MakeHuman skeleton. Character skin and hand weights come from the existing CC0 source. The browser uses the compiled rigs and local maps.

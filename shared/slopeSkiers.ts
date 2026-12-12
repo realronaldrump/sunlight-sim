@@ -1,14 +1,16 @@
 // Room-owned slope guests. Unlike browser-local crowd decoration these skiers can be hit by anyone.
 import { createSkier, getUp, headingFromDir, stepSkier, type SkierState, type TerrainProbe, type Vec3 } from './skiPhysics';
-import { SkiBot, PERSONAS } from './skiBot';
+import { GuestTraffic, skierProfile } from './guestTraffic';
+import { SkiBot, type Persona } from './skiBot';
 import type { GuestRun } from './mountainGuestNavigation';
 import type { ColliderGrid } from './collision';
 import { snowballKnockdown, type SnowballActor, type SnowballFall, type SnowballHit } from './snowballs';
 
 export interface SlopeSkier {
+  style?: Persona; glance?: number;
   id: number; st: SkierState; jacket: number; skin: number[]; hatColor: number; snowballFall?: SnowballFall;
 }
-interface Agent extends SlopeSkier { bot: SkiBot; age: number }
+interface Agent extends SlopeSkier { traffic: GuestTraffic; bot: SkiBot; age: number }
 const jackets = [0x1d2a44, 0xb3262e, 0x1f6f78, 0xd8642a, 0x55306f, 0xc9a227, 0x2e9e44];
 
 export class SlopeSkiers {
@@ -46,8 +48,11 @@ export class SlopeSkiers {
     if (this.colliders.query(p.x, p.z).some(c => c.top > this.probe.height(p.x, p.z) + .2 &&
         Math.hypot(c.x - p.x, c.z - p.z) < (c.r ?? Math.hypot(c.hx!, c.hz!)) + 1)) return false;
     const st = createSkier({ x: p.x, y: this.probe.height(p.x, p.z), z: p.z }, headingFromDir(path[3].x - p.x, path[3].z - p.z));
-    const cfg = choice.run.difficulty === 'black' ? PERSONAS.intermediate : PERSONAS.beginner;
-    this.agents.push({ id: this.next++, st, jacket: jackets[Math.floor(this.random() * jackets.length)], skin: [1, .91, .82],
+    const level = this.random();
+    const style = choice.run.difficulty === 'black' ? (level < .5 ? 'intermediate' : 'racer') :
+      level < .32 ? 'beginner' : level < .87 ? 'intermediate' : 'racer';
+    const cfg = skierProfile(style,this.next);
+    this.agents.push({ id: this.next++, st, style, traffic:new GuestTraffic(), jacket: jackets[Math.floor(this.random() * jackets.length)], skin: [1, .91, .82],
       hatColor: this.random() < .5 ? 0xf2f2f0 : 0x1a1a1c, bot: new SkiBot(path, { ...cfg }), age: 0 });
     return true;
   }
@@ -59,7 +64,13 @@ export class SlopeSkiers {
       for (let t = 0; t < Math.min(.25, dt); t += 1 / 60) {
         const step = Math.min(1 / 60, dt - t);
         if (a.st.mode === 'fallen' && a.st.modeTime > 3) getUp(a.st);
-        stepSkier(a.st, a.bot.input(a.st, step), this.probe, step);
+        const input = a.bot.input(a.st,step);
+        a.traffic.begin(a.st);
+        for (const p of viewers) a.traffic.notice(p);
+        for (const p of this.agents) if (p !== a) a.traffic.notice(p.st.pos,p.st.mode === 'fallen');
+        a.traffic.respond(input,step);
+        a.glance = a.traffic.glance;
+        stepSkier(a.st, input, this.probe, step);
         this.colliders.collide(a.st);
       }
       if (a.snowballFall && a.st.mode !== 'fallen' && a.st.mode !== 'gettingUp') a.snowballFall = undefined;
@@ -74,5 +85,5 @@ export class SlopeSkiers {
     const a = this.agents.find(a => `npc/${a.id}` === hit.target);
     if (a) { snowballKnockdown(a.st, hit); a.snowballFall = { at: hit.at, seed: hit.seed }; }
   }
-  snapshot(): SlopeSkier[] { return this.agents.map(({ id, st, jacket, skin, hatColor, snowballFall }) => ({ id, st, jacket, skin, hatColor, snowballFall })); }
+  snapshot(): SlopeSkier[] { return this.agents.map(({ id, st, jacket, skin, hatColor, snowballFall, style, glance }) => ({ id, st, jacket, skin, hatColor, snowballFall, style, glance })); }
 }
