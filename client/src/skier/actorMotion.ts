@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import type { LiftPath } from '../../../shared/lifts';
 import captured from './assets/captured-motion.json';
 
 const { sin, cos, PI } = Math;
@@ -84,7 +85,7 @@ export function gestureMotion(action: Gesture) {
     reach: wave
       ? new THREE.Vector3(
           0.055 + 0.108 * arc,
-          0.102 + 0.034 * cos(phase * 2) * amplitude,
+          0.092 + 0.034 * cos(phase * 2) * amplitude,
           -0.505 + 0.025 * arc,
         )
       : action.kind === 'signal'
@@ -111,4 +112,14 @@ export function gestureWrist(
 
 export function skiStyle(level: 'beginner' | 'intermediate' | 'racer' | undefined) {
   return level === 'beginner' ? -1 : level === 'racer' ? 1 : 0;
+}
+
+/** Lift coordinates are shared by the local and interpolated remote rider. */
+export function riderRestraint(path: LiftPath, chair: number, time: number) {
+  if (path.def.name === 'Tercero') return undefined;
+  const point = path.loopPoint(path.chairU(chair, time));
+  return {
+    angle: path.restraintAngle(point.h, point.uphill, true),
+    radius: path.def.name === 'Primo' ? 0.785 : 0.85,
+  };
 }

@@ -1,7 +1,7 @@
 // Offline-baked poses of the dressed skier. The two headwear shapes and two distances share
 // geometry across all lifts; a changing seat only uploads its transform and its guest's colours.
 import * as THREE from 'three/webgpu';
-import { attribute, mix, positionGeometry, positionLocal, smoothstep, vec3 } from 'three/tsl';
+import { attribute, mix, positionGeometry, positionLocal, smoothstep, sin, cos, vec3 } from 'three/tsl';
 import { clothingSurface, faceStyle, guestBuild, jacketAccent } from './winterClothing';
 import { fetchCharacterAsset } from './humanBody';
 import type { GuestLook } from '../world/guests';
@@ -39,11 +39,13 @@ function riderMaterial(near: boolean) {
     // Work in the chair's unrotated seat space, then rotate the offset to
     // instance space. A passenger's headgear and skis share the same motion.
     const p = positionGeometry, pose = attribute('riderMotion','vec4');
-    const head = smoothstep(.61,.77,p.y);
-    const legs = smoothstep(.09,.48,p.y.negate()).mul(smoothstep(.17,.32,p.z.negate()));
-    const dx = head.mul(p.z.sub(.045)).mul(pose.z);
-    const dz = head.mul(p.x).mul(pose.z).negate().add(legs.mul(pose.w));
-    const dy = legs.mul(p.z.add(.41)).mul(pose.w).mul(2);
+    const yaw = smoothstep(.61,.77,p.y).mul(pose.z);
+    // Use one rotation below the shin, including the full ski and both tips.
+    const pitch = smoothstep(.015,.185,p.y.negate()).mul(pose.w);
+    const dx = p.z.sub(.045).mul(sin(yaw)).add(p.x.mul(cos(yaw).sub(1)));
+    const dz = p.x.mul(sin(yaw)).negate().add(p.z.sub(.045).mul(cos(yaw).sub(1)))
+      .add(p.y.mul(sin(pitch))).add(p.z.add(.41).mul(cos(pitch).sub(1)));
+    const dy = p.y.mul(cos(pitch).sub(1)).sub(p.z.add(.41).mul(sin(pitch)));
     material.positionNode = positionLocal.add(vec3(dx.mul(pose.x).add(dz.mul(pose.y)),dy,dz.mul(pose.x).sub(dx.mul(pose.y))));
   }
   const mask = attribute('mask', 'vec3'),
@@ -131,7 +133,7 @@ export class SeatedRiders {
       data[offset+13] = 1-2*rotation.y*rotation.y;
       data[offset+14] = 2*rotation.y*rotation.w;
       data[offset+15] = freedom*(.21*Math.sin(t*.44)+.108*Math.sin(t*1.12));
-      data[offset+16] = freedom*.035*Math.sin(t*2.31)*Math.cos(.51*t);
+      data[offset+16] = freedom*.064*Math.sin(t*2.31)*Math.cos(.51*t);
     }
     mesh.count++;
   }

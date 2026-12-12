@@ -3,7 +3,9 @@ import { expect, test } from '@playwright/test';
 test('ski from Primo through the Grizzly Road dip and coast up its far side', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto('/?autostart=1&name=Ridge&quality=medium&mute=1&ambient=0&hour=11');
+  // Hold snow conditions constant for this unassisted momentum and camera test.
+  // Even a fresh browser profile otherwise gets the current day's overnight snowfall.
+  await page.goto('/?autostart=1&name=Ridge&quality=medium&mute=1&ambient=0&hour=11&snowmemory=0');
   await page.waitForFunction(() => (window as any).game?.ready, null, { timeout: 120_000 });
   await page.keyboard.press('KeyC');
   const result = await page.evaluate(async () => {

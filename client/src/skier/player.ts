@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { SkierState, createSkier, stepSkier, getUp, fall, SkiInput, TerrainProbe, headingFromDir } from '../../../shared/skiPhysics';
 import { ColliderGrid } from '../../../shared/collision';
+import { riderRestraint } from './actorMotion';
 import { SkierModel } from './skierModel';
 import { orientSkier } from './orientation';
 import type { LiftSystem } from '../lifts/liftSystem';
@@ -392,6 +393,7 @@ export class Player {
     const footGroundPitch = this.ride ? Math.atan2(groundNormal.x * Math.sin(st.heading) + groundNormal.z * Math.cos(st.heading), groundNormal.y) : 0;
     this.model.update({
       speed: st.speed, edge: st.edge, plow: st.plow, tuck: st.tuck, skid: st.skid, fallen: this.fallenBlend,
+      restraint: this.ride ? riderRestraint(this.lifts.paths[this.ride.lift],this.ride.chair,t) : undefined,
       sitting: this.sitBlend, liftPreparation: this.liftPreparation, footGroundY, footGroundPitch, time: this.time, pushing: input.push && st.speed < 4 && st.mode !== 'fallen' && !this.ride,
       terrain: this.probe, airborne: !!this.tumble || (!this.ride && !st.grounded), rockX: this.ride ? this.chairSwing.leanX : 0, rockZ: this.ride ? this.chairSwing.leanZ : 0,
       flail: this.missed ? Math.min(1, this.missed.tau / 0.5) : this.flung ? 1 : 0,

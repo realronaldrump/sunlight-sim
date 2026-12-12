@@ -2,7 +2,7 @@
 // Bones are driven by ski-specific IK, so hands, knees and feet follow the actual skiing pose.
 import type { Gesture } from './actorMotion';
 import * as THREE from 'three/webgpu';
-import { attribute, uniform, float } from 'three/tsl';
+import { attribute, uniform, float, positionLocal } from 'three/tsl';
 import { clothingSurface, faceStyle, jacketAccent, loadWinterClothing } from './winterClothing';
 
 interface RestBone { name: string; parent: string; position: number[]; quaternion: number[]; inverse: number[] }
@@ -29,15 +29,28 @@ function buildGeometry(data: HumanAsset) {
   geometry.setAttribute('skinWeight', weights);
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(data.color, 3));
   // One vertex buffer for the material attributes, including the UV islands used by uniform prints.
-  const surface = new Float32Array(data.jacket.length * 5);
+  const surface = new Float32Array(data.jacket.length * 8);
   for (let i = 0; i < data.jacket.length; i++) {
-    surface.set([data.uv?.[2*i] ?? 0, data.uv?.[2*i+1] ?? 0, data.jacket[i], data.skin[i], data.roughness[i]], i * 5);
+    const row = i*8;
+    surface.set([data.uv?.[2*i] ?? 0, data.uv?.[2*i+1] ?? 0, data.jacket[i], data.skin[i], data.roughness[i]], row);
+    if (!data.skin[i]) continue;
+    // Small corrective shapes in the existing rest mesh. The iris remains
+    // fixed while the upper and lower lids meet in front of it.
+    const x = Math.abs(data.position[3*i]), y = data.position[3*i+1], z = data.position[3*i+2];
+    const soft = THREE.MathUtils.smoothstep;
+    const lid = y - 1.6508 - (x-.034)*.065;
+    surface[row+5] = -lid * (1-soft(Math.abs(lid),.005,.015)) *
+      (1-soft(Math.abs(x-.034),.011,.019))*soft(-z,.136,.147);
+    const mouth = soft(-z,.128,.15) * (1-soft(x,.024,.056));
+    surface[row+6] = -.005 * mouth * (1-soft(y,1.571,1.58));
+    surface[row+7] = .004 * mouth * soft(x,.009,.023) * (1-soft(Math.abs(y-1.577),.008,.025));
   }
-  const packed = new THREE.InterleavedBuffer(surface, 5);
+  const packed = new THREE.InterleavedBuffer(surface, 8);
   geometry.setAttribute('uv', new THREE.InterleavedBufferAttribute(packed, 2, 0));
   geometry.setAttribute('jacket', new THREE.InterleavedBufferAttribute(packed, 1, 2));
   geometry.setAttribute('skinTone', new THREE.InterleavedBufferAttribute(packed, 1, 3));
   geometry.setAttribute('roughness', new THREE.InterleavedBufferAttribute(packed, 1, 4));
+  geometry.setAttribute('expression', new THREE.InterleavedBufferAttribute(packed,3,5));
   geometry.setIndex(data.index);
   return geometry;
 }
@@ -58,13 +71,13 @@ export async function fetchCharacterAsset<T>(url: string | URL) {
 /** Simplified crowd mesh with the identical rig (pipeline/build_crowd_human.ts). Falls back to the full mesh. */
 export async function loadCrowdHumanAsset(base: string) {
   if (crowdGeometry) return;
-  const data = await fetchCharacterAsset<HumanAsset>(`${base}/models/skier-human-crowd.json.gz?kit=2`);
+  const data = await fetchCharacterAsset<HumanAsset>(`${base}/models/skier-human-crowd.json.gz?kit=3`);
   if (asset && data.bones.length !== asset.bones.length) throw new Error('Crowd human rig mismatch');
   crowdGeometry = buildGeometry(data);
 }
 export async function loadHumanAsset(base: string) {
   if (asset) return;
-  const [data] = await Promise.all([fetchCharacterAsset<HumanAsset>(`${base}/models/skier-human.json.gz?kit=2`), loadWinterClothing()]);
+  const [data] = await Promise.all([fetchCharacterAsset<HumanAsset>(`${base}/models/skier-human.json.gz?kit=3`), loadWinterClothing()]);
   prepareHumanAsset(data);
 }
 
@@ -77,6 +90,8 @@ export class HumanBody {
   private fingers: Record<string, [string, { p: THREE.Vector3; q: THREE.Quaternion }][] > = { l: [], r: [] };
   private fullBody?: THREE.BufferGeometry;
   private firstBody?: THREE.BufferGeometry;
+  private expression = uniform(new THREE.Vector3());
+  private faceUp = uniform(new THREE.Vector3(0,1,0));
   private jacket;
   private accent;
   private face;
@@ -95,6 +110,8 @@ export class HumanBody {
     this.fabric = clothingSurface(this.jacket.rgb, this.accent.rgb, this.skinTint.rgb, this.face,
       attribute('jacket', 'float'), attribute('skinTone', 'float'), float(1));
     mat.colorNode = this.fabric.colorNode;
+    const move = attribute('expression','vec3').dot(this.expression);
+    mat.positionNode = positionLocal.add(this.faceUp.mul(move));
     mat.roughnessNode = attribute('roughness', 'float').add(this.fabric.roughnessDelta);
     const bones: THREE.Bone[] = [];
     for (const b of asset.bones) {
@@ -138,6 +155,15 @@ export class HumanBody {
       body.setIndex(keep);
     }
     if (this.fullBody) this.mesh.geometry = inside ? this.firstBody! : this.fullBody;
+  }
+
+  expressionAt(t: number, speaking: number, smile: number, head: THREE.Euler) {
+    const eyelids = t + .33*Math.sin(t*.87) + .16*Math.sin(t*1.46);
+    const phase = eyelids - Math.floor(eyelids/4.37)*4.37;
+    const blink = THREE.MathUtils.smoothstep(phase,.02,.095)*(1-THREE.MathUtils.smoothstep(phase,.115,.235));
+    const syllable = speaking*(.45 + .32*Math.sin(t*22) + .23*Math.sin(t*35+.3));
+    this.expression.value.set(blink,syllable,smile);
+    this.faceUp.value.set(0,1,0).applyEuler(head);
   }
 
   setSkin(color: THREE.ColorRepresentation) { this.skinTint.value.set(color); }

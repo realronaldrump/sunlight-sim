@@ -1,7 +1,7 @@
 // Multiplayer client: sends the local skier at 15 Hz, interpolates remote skiers ~120 ms in the past,
 // asks the server for chair seats, syncs the lift clock, and relays chat.
 import * as THREE from 'three/webgpu';
-import { playerGesture } from '../skier/actorMotion';
+import { playerGesture, riderRestraint } from '../skier/actorMotion';
 import { PedestrianModel } from '../world/pedestrian';
 import { resortClock } from '../world/resortClock';
 import type { ClientMsg, ServerMsg, PlayerInfo, NetSkier, NetDrone } from '../../../shared/protocol';
@@ -469,6 +469,7 @@ export class NetClient {
       const n = this.player.terrainNormal(pos.x, pos.z), footGroundPitch = r.ride ? Math.atan2(n.x * Math.sin(heading) + n.z * Math.cos(heading), n.y) : 0;
       r.model.update({ speed, edge: s.edge, plow: s.plow, tuck: s.tuck, skid: 0, fallen: s.fallen, sitting: r.sit, footGroundY, footGroundPitch, liftPreparation: r.ride ? 1 : 0, time: r.time, pushing: false,
         terrain: this.player.terrain, airborne: !!tumble || s.mode === 'air', rockX: swing?.leanX, rockZ: swing?.leanZ, slipping: swing?.slip,
+        restraint: r.ride ? riderRestraint(this.lifts.paths[r.ride.lift],r.ride.chair,this.lifts.now(r.ride.lift)) : undefined,
         gesture: !r.ride ? gesture : undefined });
     }
   }

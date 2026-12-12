@@ -11,6 +11,6 @@ Clothing modifications and ski equipment are original work in this repository.
 The derived anatomical body file is also dedicated to CC0.
 Rebuild with npm run data:skier. Raw source is cached in data/raw/characters/.
 
-Guest facial albedo adapts four core MakeHuman system skin textures, released under CC0 1.0 Universal.
+Guest facial albedo adapts twelve core MakeHuman system skin textures, released under CC0 1.0 Universal.
 The texture names, source URL and SHA-256 checksums are in pipeline/build_winter_clothing.py.
 The reduced chair passengers derive from the same CC0 skier and original equipment.

@@ -7,6 +7,7 @@ import { LiftStations } from '../../../shared/liftStations';
 import { LiftClock } from '../../../shared/liftClock';
 import type { TerrainProbe } from '../../../shared/skiPhysics';
 import { SeatedRiders } from '../skier/seatedGeometry';
+import { primoAsset } from './primoAsset';
 import { buildChairModel, chairMaterials, numberedChairPlates, BAR_PIVOT, type ChairMotion, type ChairPart } from './chairModel';
 import { buildHut, buildTerminal, buildTower, liftStyle, type LiftCollider } from './liftStructures';
 import { cableLoopGeometry } from './cableGeometry';
@@ -118,9 +119,10 @@ export class LiftSystem {
       this.paths.push(path);
       this.clocks.push(new LiftClock());
       this.buildStatic(path);
-      const materials = chairMaterials(def.name);
-      const near = new ChairBatch(buildChairModel(def.name, def.seats, true), materials, path.chairCount, this.group, 'near');
-      const farParts = buildChairModel(def.name, def.seats, false);
+      const carrier = def.name === 'Primo' && def.seats === 4 ? primoAsset : undefined;
+      const materials = carrier?.materials ?? chairMaterials(def.name);
+      const near = new ChairBatch(carrier?.near ?? buildChairModel(def.name, def.seats, true), materials, path.chairCount, this.group, 'near');
+      const farParts = carrier?.far ?? buildChairModel(def.name, def.seats, false);
       const far = Array.from({ length: Math.ceil(path.horiz / CHAIR_SECTION) }, () =>
         new ChairBatch(farParts, materials, path.chairCount, this.group, 'far'));
       const labels = numberedChairPlates(def.name, path.chairCount);

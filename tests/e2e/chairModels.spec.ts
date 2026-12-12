@@ -9,7 +9,7 @@ for (const webgl of [false, true]) test(`Sunlight chair close-ups and occupied s
   for (const name of ['Primo', 'Segundo', 'Tercero']) {
     const model = await page.evaluate(name => {
       const g = (window as any).game, li = g.lifts.paths.findIndex((p: any) => p.def.name === name), p = g.lifts.paths[li];
-      const t = p.lineLen * .40 / p.def.speed, lp = p.loopPoint(p.lineLen * .40).p;
+      const t = p.lineLen * .37 / p.def.speed, lp = p.loopPoint(p.lineLen * .37).p;
       g.lifts.now = () => t;
       g.flyMode = true; g.player.model.root.visible = false;
       g.camera.fov = 45; g.camera.updateProjectionMatrix();
@@ -20,9 +20,13 @@ for (const webgl of [false, true]) test(`Sunlight chair close-ups and occupied s
       }];
       const style = document.createElement('style'); style.textContent = 'body > :not(#app) { visibility: hidden !important; }'; document.head.appendChild(style);
       const meshes = g.lifts.chairMeshes[li];
-      return { near: meshes.near.parts.length, bar: meshes.near.parts.some((m: any) => m.motion === 'restraint'), count: p.chairCount };
+      return { near: meshes.near.parts.length,
+        primoGLB: meshes.near.parts.every((part: any)=>part.mesh.name.includes('-GLB-')),
+        far: meshes.far[0].parts.length,
+        bar: meshes.near.parts.some((m: any) => m.motion === 'restraint'), count: p.chairCount };
     }, name);
     expect(model.near).toBeGreaterThanOrEqual(3);
+    if (name === 'Primo') expect(model).toMatchObject({near:3,far:3,primoGLB:true});
     expect(model.bar).toBe(name !== 'Tercero');
     expect(model.count).toBe(({ Primo: 115, Segundo: 140, Tercero: 110 })[name]);
     await page.waitForTimeout(1200);
@@ -30,9 +34,12 @@ for (const webgl of [false, true]) test(`Sunlight chair close-ups and occupied s
     await page.evaluate(name => {
       const g = (window as any).game, li = g.lifts.paths.findIndex((p: any) => p.def.name === name);
       g.player.board(li, 0, Math.floor(g.lifts.paths[li].def.seats / 2));
-      g.player.sitBlend = 1;
+      // Advance past contact while keeping the chair and camera at the review position.
+      g.player.pickupStartedAt -= 2;
+      g.player.ride.boardedAt -= 2;
       for (let i = 0; i < 3; i++) g.player.update(1 / 60, { steer: 0, tuck: false, plow: 0, stop: false, push: false });
       // Use the actual seated pose, after the short pickup visual has finished.
+      if (g.player.sitBlend < .999 || g.player.pickupOffset) throw new Error('Incomplete boarding pose');
       const r = g.player.ride, point = g.lifts.paths[li].riderPoint(0, r.seat, g.lifts.now()).p;
       g.player.model.root.position.set(point.x, point.y, point.z);
       g.player.model.root.visible = true;

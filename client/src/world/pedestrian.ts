@@ -28,6 +28,7 @@ export interface PedestrianPose {
 }
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const resting = gait(0);
 const UP = V(0, 1, 0);
 const BOARD_PALM = V(0.035, -0.012, -0.085);
 const BOARD_EDGE = V(0.031, -0.004, -0.111);
@@ -114,7 +115,7 @@ export class PedestrianModel {
     const elapsed = p.time - this.lastTime;
     const ease = elapsed >= 0 && elapsed < .7 ? 1-Math.exp(-12*elapsed) : 1;
     this.locomotion += ((p.mode === 'walk' ? Math.min(1,p.speed/.62) : 0)-this.locomotion)*ease;
-    const movement = gait(p.stride);
+    const movement = this.locomotion > .001 ? gait(p.stride) : resting;
     const gesture = !this.outfit ? p.gesture : undefined;
     const sign = gesture && gesture.amount > 0 ? gestureMotion(gesture) : undefined;
     const talk = p.conversation ? conversation(p.conversation.seconds,p.conversation.role) : undefined;
@@ -232,6 +233,8 @@ export class PedestrianModel {
     this.gaze += (targetGaze - this.gaze) * (elapsed >= 0 && elapsed < 1 ? 1 - Math.exp(-6 * elapsed) : 1);
     this.lastTime = p.time;
     const look = new THREE.Euler(-.06 + (p.mode === 'sit' ? .10 : 0) + .014*Math.sin(t*.83) - .111*(talk?.nod ?? 0) - adjust*.08, this.gaze, stepTurn * .14, 'YXZ');
+    const speaking = talk ? Math.max(talk.left,talk.right)*.86 : 0;
+    this.human.expressionAt(t, speaking, gesture?.kind === 'wave' ? gesture.amount : speaking*.42, look);
     this.human.pose({ pelvis, chest, neck, head, hipL, hipR, kneeL, kneeR, ankleL, ankleR,
       shoulderL: shL, shoulderR: shR, elbowL: elL, elbowR: elR, handL, handR }, look,
       this.outfit ? BOARD_PALM : undefined, { pelvis: -stepTurn * .35, chest: stepTurn },

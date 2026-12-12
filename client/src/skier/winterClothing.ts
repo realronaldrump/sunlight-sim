@@ -29,7 +29,7 @@ export async function loadWinterClothing() {
 }
 
 export function faceStyle(jacket: number, scale = 1, hat = 0) {
-  return (Math.imul(jacket ^ hat, 0x45d9f3b) >>> 24) % (scale < 0.9 ? 2 : 4);
+  return (Math.imul(jacket ^ hat, 0x45d9f3b) >>> 24) % (scale < 0.9 ? 4 : 12);
 }
 
 /** Pick a coordinated fabric for the yoke/side panels from the guest's existing jacket colour. */
@@ -73,8 +73,8 @@ export function clothingSurface(
   const relief = detail.r.div(0.78);
   const trim = color(0x57626a).mul(relief.mul(relief));
   const coords = uv().sub(vec2(0.625, 0.15625)).div(vec2(0.375, 0.71875)).clamp(0.002, 0.998);
-  const tile = vec2(face.mod(2), face.div(2).floor());
-  const faceColor = texture(faces, coords.add(tile).mul(0.5)).rgb.mul(skin);
+  const tile = vec2(face.mod(4), face.div(4).floor());
+  const faceColor = texture(faces,coords.add(tile).div(vec2(4,3))).rgb.mul(skin);
   const faceCoverage = skinMask.mul(smoothstep(0.625, 0.634, uv().x), clothMask);
   const kit = mix(base, mix(base.mul(relief), trim, detail.b), clothMask);
   return {

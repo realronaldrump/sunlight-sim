@@ -80,7 +80,17 @@ for (let i = 0; i < p.count; i++) {
     skin[i] = 1; rough[i] = .7 - lips * .17 - nose * .10;
   } else if (hand) {
     // Insulated gloves follow the actual hands and fingers.
-    v.addScaledVector(n, .0065); rgba.setRGB(.043, .050, .061); rough[i] = .72;
+    // Split glove leather at the knuckle pads. Use the undeformed hand frame
+    // so stitching and cuff webbing move with the same fingers in first person.
+    const wrist = Math.hypot(Math.abs(v.x)-.496,v.y-1.086,v.z+.207);
+    const seam = bell(wrist-.081,.003) + bell(wrist-.112,.002);
+    const cuff = bell(wrist-.034,.009), patch = bell(wrist-.096,.019);
+    const stitch = Math.sin(780*v.z+Math.abs(v.x)*420)**4;
+    v.addScaledVector(n, .0062+.003*patch+.002*cuff-.0014*seam);
+    rgba.setRGB(.033,.042,.054).multiplyScalar(1+.42*patch+.12*grain-.38*seam);
+    rgba.lerp(new THREE.Color(.29,.335,.38),seam*(.31+.4*stitch));
+    rgba.lerp(new THREE.Color(.11,.13,.15),cuff*.82);
+    rough[i] = .79-.26*patch-.22*cuff;
   }
   p.setXYZ(i, v.x, v.y, v.z);
   color.set(rgba.toArray(), i * 3);

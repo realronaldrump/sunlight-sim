@@ -1,5 +1,12 @@
 # Progress
 
+## Combined character and Primo release (December 12, 2026, local candidate)
+
+- Integrated both validated Blender GLBs, including the old carrier fallback and the original 115 instanced chair slots. Local and remote right gloves now follow the moving restraint. Twelve cropped MakeHuman faces across three age ranges feed the walking, skiing and riding shaders. Added small eyelid and mouth corrections, knuckle pads, a cache revision for the new cut and a rigid pendulum motion for the close passengers' skis.
+- Packed snow on Grizzly Road was previously implicit. The simulated overnight inch stopped the scripted no-push skier near x=275. With the identical player physics and inputs on packed snow the skier crossed at 20, 30, 45 and 60 Hz. The browser regression now fixes only the snow fixture. The combined Chromium replay passed, including the goggle location and both pitch signs.
+- Both graphics backends loaded three GLB meshes per near and far Primo batch and kept the guest outfit across the queue, ride and descent. All three continuous boarding tests, the lesson retry, walker, on-foot and open-hand response checks passed. Reviewed the camera captures and moved the chair inspection clear of a tower. Six pose and traffic tests passed, including the glove-to-bar distance.
+- Next, verify the exact production build and the multiplayer greeting, measure performance, push main, roll the server with its checkpoint volume, release the client and verify both public endpoints.
+
 ## Alpine characters and performance (December 12, 2026, local)
 
 - Started from clean main at f7cff88. The baseline build, 225 unit tests and five pipeline tests passed. Local 1440p High WebGPU measured 48.1 fps at the base, 56.7 on Sun King, 59.7 at the summit and 54.0 in the forest.

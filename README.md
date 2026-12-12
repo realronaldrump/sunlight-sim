@@ -246,3 +246,13 @@ python3.12 -m venv data/raw/santa-likeness/.venv
 data/raw/santa-likeness/.venv/bin/pip install -r pipeline/requirements-santa.txt
 data/raw/santa-likeness/.venv/bin/python pipeline/build_santa_likeness.py
 ```
+
+### Rebuilding the Primo chair
+
+The game loads the committed near and distant GLBs and retains the procedural carrier for recovery. The lift controller supplies the cable, chair numbers, grip pitch, swing and bar angle. Generate both meshes and an editable studio scene from the repository root in a fresh directory with Blender 5.2 LTS.
+
+```sh
+out=$(mktemp -d)
+"/Applications/Blender.app/Contents/MacOS/Blender" --background --factory-startup --offline-mode --python-exit-code 1 --python pipeline/build_primo.py -- "$out"
+cp "$out/Primo.glb" "$out/Primo-far.glb" client/src/lifts/primo/
+```

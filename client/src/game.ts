@@ -5,6 +5,7 @@ import { batchStaticShadows } from './rendering/staticShadows';
 import { TerrainRenderer } from './terrain/terrainRenderer';
 import { createTerrainMaterial, TerrainMaterialHandles } from './terrain/terrainMaterial';
 import { Environment } from './sky/environment';
+import { loadPrimoAsset } from './lifts/primoAsset';
 import { LiftSystem } from './lifts/liftSystem';
 import { gestureDuration, playerGesture } from './skier/actorMotion';
 import { Player } from './skier/player';
@@ -228,6 +229,7 @@ export class Game {
       SurfaceMap.load(WORLD_BASE, browserLoader).catch(() => null),
       loadHumanAsset((import.meta.env.BASE_URL || '/').replace(/\/$/, '')),
       loadSeatedRiders(),
+      loadPrimoAsset(),
       loadSantaLikeness().catch(e => console.warn('Santa portrait textures unavailable', e)),
     ]);
     void _;

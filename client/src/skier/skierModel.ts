@@ -20,6 +20,7 @@ export interface SkierPose {
   time: number;      // seconds (for idle motion)
   pushing: boolean;
   style?: Persona;
+  restraint?: {angle:number; radius:number};
   glance?: number;
   liftPreparation?: number; // preparing knees/hands for an approaching chair
   footGroundY?: number; // snow height relative to the root, used until skis leave the ramp
@@ -236,9 +237,15 @@ export class SkierModel {
     chest.x += .58*pelvis.x*idle + (this.upperTurn-this.balance)*.062;
     chest.z += .026*rise;
 
+    // The carrier's own animation clock leads the glove, including at fast ride speeds.
+    const bar = p.restraint;
+    const reachBar = bar ? sit * (1-THREE.MathUtils.smoothstep(bar.angle,1.04,1.53)) *
+      (1-THREE.MathUtils.smoothstep((p.slipping ?? 0),.04,.4)) : 0;
     if (sit > 0) {
       // sitting on the chair: hips back on the seat, thighs horizontal, legs hanging
       const sp = V(0, 0.54, 0.25), sc = V((p.rockX ?? 0) * .19, 1.07 + breath * .005 - (p.slipping ?? 0) * .24, .33 - (p.rockZ ?? 0) * .2);
+      sc.z -= reachBar*.145;
+      sc.y -= reachBar*.024;
       pelvis = pelvis.lerp(sp, sit); chest = chest.lerp(sc, sit);
       const footY = Math.max(-.05, (p.footGroundY ?? -Infinity) + .145);
       ankleL.lerp(V(-0.14, footY, -0.2), sit); ankleR.lerp(V(0.14, footY, -0.2), sit);
@@ -282,7 +289,8 @@ export class SkierModel {
     let handR = chest.clone().add(V(0.32, -0.28, -0.32 + push * 0.2).applyAxisAngle(UP, chestYaw));
     const advance = (1-p.tuck)*(1-sit)*(1-tour)*(1-p.fallen);
     const swing = (turn-this.upperTurn)*.095 + Math.sin(this.plant*Math.PI)*this.plantSide*.08*steady;
-    for (const [hand,side] of [[handL,-1],[handR,1]] as const) {
+    for (const side of [-1,1]) {
+      const hand = side < 0 ? handL : handR;
       hand.z += advance * (-.092 - side*swing + .066*idle + .024*Math.sin(t*.82+side)*idle);
       hand.y += advance * (.065*steady - .082*idle + .065*side*this.balance + .055*Math.cos(this.rhythm)*this.polesDrive);
       hand.x += side*(.032*prepare-.04*style*steady);
@@ -295,7 +303,13 @@ export class SkierModel {
       handR.lerp(head.clone().add(V(0.12, -0.2, -0.3)), p.tuck);
     }
     if (sit > 0) {
-      handL.lerp(V(-0.25, 0.65, -0.1), sit); handR.lerp(V(0.25, 0.65, -0.1), sit);
+      handL.lerp(V(-.215,.71,-.1),sit);
+      handR.lerp(V(.21,.71,-.1),sit);
+      if (bar && reachBar > 0) {
+        const ca = Math.cos(bar.angle), sa = Math.sin(bar.angle);
+        // Hinge in rider space, plus the glove-to-grip offset used by holdPole.
+        handR.lerp(V(.145,.925-.04*ca+bar.radius*sa+.056,.49-.04*sa-bar.radius*ca+.022),reachBar);
+      }
     }
     if (p.airborne) { handL = chest.clone().add(V(-.5, -.08, -.15)); handR = chest.clone().add(V(.48, .12, -.24)); }
     if (flail > 0) {
@@ -337,6 +351,7 @@ export class SkierModel {
     solveIK(shL, handL, 0.3, 0.28, shL.clone().add(V(-0.4, -0.4, 0.4)), elL);
     solveIK(shR, handR, 0.3, 0.28, shR.clone().add(V(0.4, -0.4, 0.4)), elR);
 
+    this.human.expressionAt(t,0,gesture?.kind === 'wave' ? gesture.amount : 0,headTilt);
     this.human.pose({ pelvis, chest, neck, head, hipL, hipR, kneeL, kneeR, ankleL, ankleR,
       shoulderL: shL, shoulderR: shR, elbowL: elL, elbowR: elR, handL, handR },
       headTilt, undefined, { pelvis: hipYaw, chest: chestYaw }, false, gesture, sign?.roll);
@@ -383,6 +398,7 @@ export class SkierModel {
       // Carry poles forward and clear of the snow during pickup and sitting.
       const carry = Math.min(1, Math.max(sit * 2, prepare));
       tipPos.lerp(hand.clone().add(V(side * .08, .2, -1.15)), carry);
+      if (side > 0 && reachBar) tipPos.lerp(hand.clone().add(V(.07,-.5,-1.04)),reachBar);
       if (side > 0 && gesture) {
         // Wrist strap keeps the pole suspended through a greeting.
         tipPos.lerp(hand.clone().add(V(.06-(sign?.roll ?? 0)*.36,-1.1,.08)),gesture.amount);

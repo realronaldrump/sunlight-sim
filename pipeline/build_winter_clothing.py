@@ -140,6 +140,9 @@ def paint(fields):
     light -= guard * (.20 + .04 * np.cos(phase * .47))
     light += pants * line(y - .29 + z * .29, .0025) * .05
     light -= glove * (.05 + .11 * np.cos(y * 260 + x * 81) ** 6)
+    # A folded inner hood lip and a darker drawcord on its top edge.
+    hood = torso * smooth(z,.14,.164) * span(y,1.26,1.46)
+    light -= hood*(.11+.25*line(y-1.396+.16*ax,.005))
     # Taped shoulder breaks, articulated knees and woven pocket pulls.
     light -= .18 * pants * line(abs(ax-.155)-.066,.0022) * span(y,.372,.68,.03)
     trim = np.maximum(trim, .78 * arm * line(y - 1.315+.12*(ax-.28),.003))
@@ -150,17 +153,25 @@ def paint(fields):
 # Core MakeHuman skins, distributed as CC0 in the official system asset pack.
 SKIN_SOURCE = 'https://download.tuxfamily.org/makehuman/assets/1.1/base/skins/textures/'
 FACES = {
-    'young_lightskinned_female_diffuse.png': 'b2a6ac8cd4f9febdb447368e29c76cd68410bb66e46d9dcfa2d5f75126eea8fc',
+    'young_darkskinned_female_diffuse.png': '96aa4a96b247fc90d371587bb88e6ae3bfc77e83f5126f17e6bbb713aa200470',
     'young_darkskinned_male_diffuse.png': 'e3f0dbb634e4c68561338f0087f7a122444e84ec56df102212f1222aa12e4d50',
-    'middleage_lightskinned_male_diffuse.png': '3f94f3f6a5cab92dedf5cce392a87332312fc435f1cb44c6e7b897daef9a5fbb',
+    'young_lightskinned_female_diffuse.png': 'b2a6ac8cd4f9febdb447368e29c76cd68410bb66e46d9dcfa2d5f75126eea8fc',
+    'young_lightskinned_male_diffuse.png': '862a26e335e958b70534cb5f0d7c47ef30ab148a56c42b3e9da969cf76f12963',
     'middleage_darkskinned_female_diffuse.png': 'c3c9ab972ad46fbda64cedfd1d0a626c2a8e739fd345c4c349102eaacc947699',
+    'middleage_darkskinned_male_diffuse.png': 'ced478cfdd2b86391f0f92a4408b287ad70adb0dd0e9271ba606d0b028b47c6b',
+    'middleage_lightskinned_female_diffuse.png': 'bcb9c2c8ace23880bc4407602a249abbcf4608b6ba0894e423b031913012a363',
+    'middleage_lightskinned_male_diffuse.png': '3f94f3f6a5cab92dedf5cce392a87332312fc435f1cb44c6e7b897daef9a5fbb',
+    'old_darkskinned_female_diffuse.png': '816103ffe714803ca577e39eeceaadb9e9c67595dc12ee6df0b602d9cf59d158',
+    'old_darkskinned_male_diffuse.png': '4bcc74baf88f28a0ac4887f22d3cf395bbcb60810121697dafbf0bf3293d0e72',
+    'old_lightskinned_female_diffuse.png': '00c45246c145562b917371e92de44a1fe394bc5f4bd91418addf24b6adff5e9d',
+    'old_lightskinned_male_diffuse.png': 'dfb2310ed3e0ad024ea7a3ad321215e2e9e2994cca64043d9f3d07c6543ec847',
 }
 
 
 def build_faces():
     raw = ROOT / 'data/raw/characters/skin'
     raw.mkdir(parents=True, exist_ok=True)
-    faces = Image.new('RGB', (1024, 2048))
+    faces = Image.new('RGB', (4*384, 3*768))
     for i, (name, expected) in enumerate(FACES.items()):
         path = raw / name
         if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
@@ -185,13 +196,13 @@ def build_faces():
         side = np.abs(v - .51683)
         along = np.clip((side - .013) / .046, 0, 1)
         arch = np.interp(side, [.013, .025, .038, .049, .059], [.8236, .8200, .8192, .8224, .8266])
-        width = (.0026 + i*.00014) * np.sin(along*np.pi)**.52
+        width = (.0026 + (i % 4)*.00014) * np.sin(along*np.pi)**.52
         feather = np.exp(-((u - arch) / np.maximum(width,.0001))**2) * span(side,.014,.058,.001)
         hairs = .57 + .43 * np.cos(yy * 2.8 + xx * 1.7 + 1.5 * np.sin(yy*.53))
         brow = np.clip(feather * (.46 + .44 * hairs), 0, .84)[...,None]
         balanced = balanced * (1 - brow) + np.array([83, 63, 52]) * brow
         tile = Image.fromarray(np.uint8(np.clip(balanced, 0, 255)))
-        faces.paste(tile, ((i % 2)*512, (i // 2)*1024))
+        faces.paste(tile.resize((384, 768), Image.Resampling.LANCZOS), ((i % 4)*384, (i // 4)*768))
     faces.save(ROOT / 'client/src/skier/assets/guest-faces.webp', quality=90, method=6)
 
 

@@ -117,4 +117,15 @@ describe('captured and procedural performance', () => {
       skierProfile('intermediate', 22).targetSpeed,
     );
   });
+  it('reaches the moving Primo restraint without stretching the arm', () => {
+    const model = new SkierModel();
+    for (const angle of [0,.25,.5,.8,1]) {
+      model.update({...pose, sitting:1, restraint:{angle,radius:.785}});
+      const hand = joint(model,'hand_r');
+      const center = new THREE.Vector3(.145,.925-.04*Math.cos(angle)+.785*Math.sin(angle),
+        .49-.04*Math.sin(angle)-.785*Math.cos(angle));
+      expect(hand.distanceTo(joint(model,'upperarm_r'))).toBeLessThan(.581);
+      expect(hand.add(new THREE.Vector3(0,-.056,-.022)).distanceTo(center)).toBeLessThan(.05);
+    }
+  });
 });
