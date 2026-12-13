@@ -113,3 +113,7 @@ The ski line and clearing were traced from the public-domain USGS CO Central Wes
 - Original garment cuts, hood, cuffs and trousers are built with Blender in `pipeline/tailor.py` on the credited MakeHuman skeleton. Character skin and hand weights come from the existing CC0 source. The browser uses the compiled rigs and local maps.
 
 - The near and distant Primo carrier meshes in `client/src/lifts/primo/` are original geometry from `pipeline/build_primo.py`. The March 2026 [Primo photo survey](https://liftblog.com/primo-sunlight-co-2/) informed the shape. No photos, studio environment or rope are stored in the game files. The Blender studio uses the bundled studio.exr by Greg Zaal / Poly Haven (CC0).
+
+## Sunlight loading poster
+
+The Sunlight lettering, skiers, chairs, tower and clouds are original SVG artwork. The Mount Sopris print uses the game's public-domain USGS elevation tiles, viewed from the top of Primo. The forests, piste, sky and ink texture are illustrations. No resort photographs or external fonts are used.

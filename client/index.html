@@ -10,11 +10,32 @@
   <body>
     <div id="app"></div>
     <div id="loading">
-      <div class="load-box">
-        <h1>Sunlight Mountain</h1>
-        <p class="sub">Glenwood Springs, Colorado</p>
-        <div class="bar"><div id="load-bar"></div></div>
-        <p id="load-text">Loading terrain</p>
+      <div class="sunrise" aria-hidden="true"></div>
+      <div class="cirrus" aria-hidden="true"></div>
+      <img class="sopris" width="2560" height="900" src="/src/ui/sunlight/sopris.webp" alt="" fetchpriority="high" />
+      <header class="masthead">
+        <h1><img width="650" height="223" src="/src/ui/sunlight/lettering.svg" alt="Sunlight Mountain" /></h1>
+        <p>Glenwood Springs, Colorado</p>
+      </header>
+      <div class="haul" aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+          <path d="M0 100L100 0" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke" />
+        </svg>
+        <div class="pylon"></div>
+        <div class="return"></div>
+        <div class="carrier">
+          <img class="skiers" src="/src/ui/sunlight/first-chair.svg" alt="" />
+        </div>
+      </div>
+      <div class="departure">
+        <svg class="snow" viewBox="-16 -16 32 32" aria-hidden="true">
+          <path id="crystal" d="M0-15V15M-4-11L0-7L4-11M-4 11L0 7L4 11" />
+          <use href="#crystal" transform="rotate(60)" />
+          <use href="#crystal" transform="rotate(120)" />
+        </svg>
+        <p id="load-text" role="status">Loading Sunlight</p>
+        <div id="load-bar" role="progressbar" aria-label="Loading the game" aria-valuenow="0"><span></span></div>
+        <span id="load-percent" aria-hidden="true">0%</span>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

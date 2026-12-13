@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 148 352" fill="#102e40">
+  <title>Lift tower</title>
+  <path d="M69 18L83 16L105 352H78Z"/>
+  <path d="M80 40L82 40L97 272L94 274Z" fill="#5c8491"/>
+  <g fill="none" stroke="#102e40">
+    <path d="M5 26L136 9L139 25L6 43Z" fill="#102e40" stroke-width="3"/>
+    <path d="M13 39L78 82L135 22M73 54L96 340" stroke-width="6"/>
+    <path d="M69 52L82 52M69 66L83 66M70 79L84 79M71 92L85 92M72 105L86 105M73 118L87 118M74 131L88 131M75 144L89 144M76 157L90 157M77 170L91 170M78 183L92 183M79 196L93 196M80 209L94 209M81 222L95 222" stroke-width="4" stroke="#7b9a9f" transform="translate(-12 0) scale(1 .97)"/>
+    <path d="M54 32L76 340M95 73L88 23H63L72 76" stroke-width="4"/>
+    <path d="M36 21V8L101 1V14M58 18L58 6M81 15V3M93 34L125 47L141 37" stroke-width="3.2"/>
+    <path d="M3 30L126 14" stroke="#b8c9bb" stroke-width="2.5"/>
+    <path d="M44 41L75 72L113 32" stroke-width="4"/>
+  </g>
+  <path d="M10 23L3 40L2 48L28 50L54 37L60 16ZM95 15L87 27L121 34L146 22L144 9Z"/>
+  <path d="M75 121L92 118L93 134L76 137Z" fill="#ed5c27"/>
+</svg>

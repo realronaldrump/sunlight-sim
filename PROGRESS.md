@@ -1,5 +1,13 @@
 # Progress
 
+## Sunlight loading illustration (December 12, 2026)
+
+- Replaced the plain blue startup screen with custom ski-poster lettering, two skiers on the lift, a tower, a second chair, paper grain and a sunrise over Mount Sopris. The landscape uses the view direction from the top of Primo and the committed elevation tiles. Only the artwork exaggerates relief. No changes to terrain, gameplay, menu controls or multiplayer.
+- The poster opens with the initial document. Its chair position, percentage, progress bar and accessible status track the existing loader. After first frame it fades out without blocking input. Reduced motion keeps the drawing still. Errors retain the status line and hide the progress meter.
+- Verified that `npm run data:loading` reproduced the two WebPs byte for byte. All seven original art files together are 120,024 bytes before transfer compression. Reviewed portrait, landscape, square, wide and 2x captures. Corrected the tower footing, cable clearance, small-screen type and the mobile progress layout.
+- Production build, 231 unit tests, five pipeline checks and six Chromium/WebKit checks passed. Browser checks cover a delayed startup, reduced motion, successful solo entry, a failed data request and the phone flight menu and touch controls. Mobile checks used emulation. No physical phone was used.
+- This task is complete. The preceding character and chair release record below is separate.
+
 ## Characters and Primo quad (December 12, 2026, deployed and verified)
 
 - Released `7b2eef97c1b4ca26f4d30c2bb9c84bd3d4c54eb7` to origin/main, the Sunlight multiplayer service and https://sunlight-sim.vercel.app. The promoted Vercel deployment `dpl_739DJeuzA8ic8SPhJN7qfxCmrChi` served the verified prebuilt application. All 16 public files checked matched byte for byte, including HTML, index-BoelZX2x.js, the worker bundles, both Primo GLBs, both human meshes, passenger meshes, face and clothing textures, and resort.json.

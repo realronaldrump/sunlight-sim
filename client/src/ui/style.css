@@ -2,11 +2,241 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #9fb8d6; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #fff; }
 #app { position: fixed; inset: 0; }
 #app canvas { display: block; width: 100%; height: 100%; }
-#loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: linear-gradient(#5d86b8, #c9d8e8); z-index: 50; transition: opacity .6s; }
-#loading.done { opacity: 0; pointer-events: none; transition: none; }
-.load-box { text-align: center; width: min(420px, 90vw); }
-.load-box h1 { margin: 0; font-weight: 700; letter-spacing: .02em; text-shadow: 0 2px 8px rgba(0,0,0,.25); }
-.load-box .sub { margin: 4px 0 24px; opacity: .85; }
-.bar { height: 6px; background: rgba(255,255,255,.3); border-radius: 3px; overflow: hidden; }
-#load-bar { height: 100%; width: 0; background: #fff; transition: width .2s; }
-#load-text { font-size: 13px; opacity: .85; }
+
+/* The poster paints with the document, ahead of Three and the first terrain requests. */
+#loading {
+  --progress: 0;
+  --pine: #102e40;
+  --paper: #fff3d4;
+  --gold: #ffb537;
+  --gutter: 6.5vw;
+  position: fixed;
+  isolation: isolate;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  background: linear-gradient(#fbefd4, #ffe4ac 54%, #ffd9a0 68%, var(--pine) 77%);
+  color: var(--pine);
+  user-select: none;
+}
+#loading.done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .28s, visibility 0s .28s;
+}
+#loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url('./sunlight/ink.webp') repeat;
+  background-size: 140px;
+  opacity: .14;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+#loading .sunrise {
+  position: absolute;
+  width: min(22vw, 39vh);
+  aspect-ratio: 1;
+  left: 57%;
+  top: 40%;
+  transform: translate(-50%,-50%);
+  border-radius: 50%;
+  background: linear-gradient(#ef542a 0 15%, #ff962c 80%);
+}
+#loading .cirrus {
+  position: absolute;
+  inset: 0 0 33%;
+  background: url('./sunlight/wind.svg') center / 100% 100% no-repeat;
+}
+#loading .sopris {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max(100%, 125vh);
+  height: 60%;
+}
+#loading .masthead {
+  position: absolute;
+  left: max(var(--gutter), calc(env(safe-area-inset-left) + 10px));
+  top: max(10%, env(safe-area-inset-top));
+  width: min(39vw, 70vh);
+  container-type: inline-size;
+  text-align: center;
+}
+#loading h1, #loading p { margin: 0; }
+#loading h1 img { width: 100%; height: auto; display: block; }
+#loading .masthead p {
+  font: 700 max(10px,2.9cqw)/1.2 "Helvetica Neue",Arial,sans-serif;
+  margin-top: 3%;
+  text-wrap: balance;
+  padding-right: 5%;
+  letter-spacing: .155em;
+  text-transform: uppercase;
+}
+
+/* The cable and its passengers have one coordinate system. All anchors on
+   this diagonal satisfy x + y = 100%, independent of the viewport ratio. */
+#loading .haul {
+  --ride: calc(65% + 18% * var(--progress));
+  --trailing: calc(34% + 7% * var(--progress));
+  position: absolute;
+  inset: -4% 0 30%;
+}
+#loading .haul svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: clamp(2px, .27vw, 6px);
+}
+#loading .carrier, #loading .return {
+  inset: 0;
+  position: absolute;
+  transform: translate(var(--ride),calc(100% - var(--ride)));
+  transition: transform .64s cubic-bezier(.25,.5,.3,1);
+}
+#loading .skiers {
+  position: absolute;
+  width: min(24vw, 42vh);
+  transform-origin: 50% 2.143%;
+  translate: -50% -2.143%;
+  animation: lift-sway 7.6s ease-in-out infinite alternate;
+}
+@keyframes lift-sway {
+  0% { transform: rotate(-1.6deg); }
+  62% { transform: rotate(.65deg); }
+  100% { transform: rotate(.3deg); }
+}
+#loading .return {
+  transform: translate(var(--trailing),calc(100% - var(--trailing)));
+}
+#loading .return::before, #loading .pylon {
+  content: "";
+  position: absolute;
+  width: min(7.9vw, 12.5vh);
+  aspect-ratio: 108/130;
+  transform: translate(-50%,-4%);
+  background: url('./sunlight/empty.svg') center / contain no-repeat;
+}
+#loading .pylon {
+  left: 22%;
+  top: 78%;
+  width: min(13vw, 18vh);
+  aspect-ratio: 148/352;
+  transform: translate(-46%, -7%);
+  background-image: url('./sunlight/tower.svg');
+}
+
+/* Perforated ticket rule and warm spot color on the foreground ink. */
+#loading .departure {
+  position: absolute;
+  bottom: max(4.5%, calc(env(safe-area-inset-bottom) + 10px));
+  left: max(var(--gutter), calc(env(safe-area-inset-left) + 10px));
+  right: max(var(--gutter), calc(env(safe-area-inset-right) + 10px));
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.35vw, 30px);
+  font: 700 clamp(12px, min(1.28vw, 2.4vh), 25px)/1.3 "Helvetica Neue", Arial, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .095em;
+  color: var(--paper);
+}
+#loading .snow {
+  width: 1.65em;
+  flex: none;
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 2.4;
+  animation: snow-turn 12s linear infinite;
+}
+@keyframes snow-turn { to { transform: rotate(1turn); } }
+#loading:is(.done,.failed) :is(.skiers,.snow) { animation: none; }
+
+#load-text { overflow-wrap: anywhere; }
+#load-bar {
+  flex: 1;
+  height: .24em;
+  background: repeating-linear-gradient(90deg, #819695 0 .42em, transparent .42em .71em);
+}
+#load-bar span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left;
+  transform: scaleX(var(--progress));
+  transition: transform .32s ease-out;
+}
+#load-percent {
+  color: var(--gold);
+  font-size: 1.44em;
+  font-weight: 800;
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+  min-width: 2.35em;
+  text-align: right;
+}
+#loading.failed :is(#load-bar,#load-percent) { display: none; }
+#loading.failed .departure {
+  background: var(--pine);
+  padding-block: 12px;
+  max-height: 50%;
+  overflow-y: auto;
+  user-select: text;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+@media (max-aspect-ratio: 5/4) {
+  #loading .masthead { width: 46%; top: max(9%, env(safe-area-inset-top)); }
+  #loading .sopris { height: 57%; }
+  #loading .sunrise { left: 52%; top: 42%; width: 30vw; }
+  #loading .haul {
+    inset: 3% 0 29%;
+    --ride: calc(67% + 15% * var(--progress));
+    --trailing: calc(37% + 5% * var(--progress));
+  }
+  #loading .skiers { width: 28vw; }
+  #loading .pylon { width: min(15.5vw, 17.5vh); }
+  #loading .return::before { width: 11vw; }
+}
+@media (max-aspect-ratio: 9/10) {
+  #loading .masthead {
+    width: min(82%, 54vh);
+    left: 50%;
+    transform: translateX(-48%);
+    top: max(7.5%, calc(env(safe-area-inset-top) + 6px));
+  }
+  #loading .masthead p { font-size: max(10px, 3.3cqw); }
+  #loading .sopris { width: max(117%, 90vh); height: 47%; left: 42%; }
+  #loading .sunrise { top: 49%; left: 36%; width: min(47vw, 31vh); }
+  #loading .cirrus { inset: 22% -17% 21%; }
+  #loading .haul {
+    inset: 26% 0 29%;
+    --ride: calc(55% + 21% * var(--progress));
+    --trailing: calc(24% + 7% * var(--progress));
+  }
+  #loading .skiers { width: min(40vw, 30vh); }
+  #loading .pylon { left: 10%; top: 90%; width: 11vh; }
+  #loading .return::before { width: 12vw; }
+  #loading .departure { font-size: clamp(11px, 2.95vw, 17px); letter-spacing: .06em; bottom: max(3.2%, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 460px) and (min-aspect-ratio: 5/4) {
+  #loading .masthead { top: max(7.5%, env(safe-area-inset-top)); }
+  #loading .masthead p { font-size: 9px; letter-spacing: .1em; }
+  #loading .departure { bottom: max(4.5%, calc(env(safe-area-inset-bottom) + 3px)); }
+}
+@media (max-width: 480px) and (orientation: portrait) {
+  #loading:not(.failed) .departure {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    row-gap: 7px;
+    font-size: clamp(11px, 3.2vw, 15px);
+  }
+  #load-bar { grid-column: 1 / -1; grid-row: 2; height: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading.done, #loading .carrier, #loading .return, #load-bar span { transition: none; }
+  #loading .haul { --progress: .75; }
+  #loading .skiers, #loading .snow { animation: none; }
+}

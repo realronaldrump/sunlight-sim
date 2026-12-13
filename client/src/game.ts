@@ -202,14 +202,21 @@ export class Game {
   }
 
   setLoading(frac: number, text: string) {
-    const b = document.getElementById('load-bar');
-    const t = document.getElementById('load-text');
-    if (b) b.style.width = `${Math.round(frac * 100)}%`;
-    if (t) t.textContent = text;
+    const bar = document.getElementById('load-bar')!;
+    const label = document.getElementById('load-text')!;
+    const percent = Math.round(frac * 100);
+    // The terrain loop may report the same percentage over several frames.
+    // Avoid restarting the chair's travel or repeating a screen reader announcement.
+    if (bar.getAttribute('aria-valuenow') !== String(percent)) {
+      bar.setAttribute('aria-valuenow', String(percent));
+      document.getElementById('loading')!.style.setProperty('--progress', String(percent / 100));
+      document.getElementById('load-percent')!.textContent = percent + '%';
+    }
+    if (label.textContent !== text) label.textContent = text;
   }
 
   async start() {
-    this.setLoading(0.05, 'Starting renderer');
+    this.setLoading(0.05, 'Preparing the view');
     const graphics = await detectGraphics(this.params.get('webgl') === '1');
     this.quality = this.droneOnly ? { ...PRESETS.low, pixelRatio: 1.25, targetMP: .7, treeNear: 75, antialias: true } : PRESETS[graphics.quality];
     const Q = this.quality;
@@ -222,7 +229,7 @@ export class Game {
     this.onResize();
     window.addEventListener('resize', () => this.onResize());
 
-    this.setLoading(0.12, 'Loading resort data');
+    this.setLoading(0.12, 'Loading runs & lifts');
     const [_, resort, surface] = await Promise.all([
       this.hf.init(),
       fetch(`${WORLD_BASE}/resort.json`, { cache: 'no-cache' }).then((r) => r.json()),
@@ -274,7 +281,7 @@ export class Game {
     for (const c of this.lifts.colliders) this.colliders.add(c);
 
     const spawn = LODGE_SKI_START;
-    this.setLoading(0.25, 'Loading terrain near the base');
+    this.setLoading(0.25, 'Mapping the base');
     await this.hf.ensureArea(0, spawn.x, -spawn.z, 300);
     await Promise.all(this.resort.lifts.flatMap((l) => [this.hf.ensureArea(0, l.bottom[0], -l.bottom[2], 40), this.hf.ensureArea(0, l.top[0], -l.top[2], 40)]));
     this.probe = this.lifts.buildStationSurfaces(this.probe);
@@ -284,7 +291,7 @@ export class Game {
     this.dressStationSnow();
     this.gates = new MissedUnloadGates(this.lifts.paths, (x, z) => this.probe.height(x, z));
     this.scene.add(this.gates.group, this.yardSale.group);
-    this.setLoading(0.35, 'Loading trees');
+    this.setLoading(0.35, 'Placing the trees');
     this.trees = new TreeSystem(WORLD_BASE, this.colliders, Q.treeNear, Q.treeFar, [...this.resort.buildings, ...lodgeSiteFootprints()], Q.antialias, (x, z) => this.hf.heightAt(x, z));
     this.scene.add(this.trees.group);
     await this.trees.init(spawn).catch((e) => console.warn('trees failed', e));
@@ -313,6 +320,7 @@ export class Game {
       tex.needsUpdate = true;
       this.terrainMat.setSurface(tex, s.x0, s.n0, s.w * s.res, s.h * s.res);
     }
+    this.setLoading(.45, 'Building the lodge');
     await Promise.all([this.loadBaseMask(), this.loadLandcover(), this.terrainMat.ready, prepareTrailMapBoard()]);
     await this.hf.ensureArea(0, 0, 1000, 450);
     const staticGroup = new THREE.Group(); staticGroup.name = 'static';
@@ -450,26 +458,26 @@ export class Game {
     };
     this.setupFlyControls();
 
-    this.setLoading(0.55, 'Building terrain');
+    this.setLoading(0.55, 'Shaping the slopes');
     for (let i = 0; i < 300; i++) {
       this.updateCamera(1 / 60);
       this.terrain.update(this.camera.position);
       this.trees.update(this.camera.position);
       if (i > 5 && this.terrain.idle) break;
-      this.setLoading(0.55 + 0.4 * (i / 300), 'Building terrain');
+      this.setLoading(0.55 + 0.4 * (i / 300), 'Shaping the slopes');
       await new Promise((r) => setTimeout(r, 16));
     }
     // Compile carrier/character/terrain materials before play. A cold shader stall
     // must not consume the first approaching chair after the UI reports readiness.
-    this.setLoading(.98, 'Preparing mountain graphics');
+    this.setLoading(.98, 'Lighting the mountain');
+    // Paint the last milestone before shader compilation can block the main thread.
+    if (!document.hidden) await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
     this.baseLife?.prepare();
     this.baseLife?.update(0, this.camera.position, -1);
     // Async pipeline completion can stall across browser contexts on either
     // backend. A real warm frame compiles and uploads behind the loading overlay,
     // without making multiplayer startup depend on a never-settling driver promise.
     this.renderer.render(this.scene, this.camera);
-    this.setLoading(1, 'Ready');
-    document.getElementById('loading')?.classList.add('done');
     this.chat = new ChatUI();
     const startAudio = () => { if (this.params.get('mute') !== '1') this.audio.start(); };
     window.addEventListener('keydown', startAudio);
@@ -480,6 +488,10 @@ export class Game {
     });
     this.renderer.setAnimationLoop(() => this.frame());
     await firstFrame;
+    this.setLoading(1, 'Ready');
+    const loading = document.getElementById('loading')!;
+    loading.setAttribute('aria-hidden', 'true');
+    loading.classList.add('done');
     // start menu (skipped by ?autostart=1 for tests: name/color/room come from the URL)
     let choice: { name: string; color: string; room: string | null };
     if (this.params.get('autostart') === '1') {
